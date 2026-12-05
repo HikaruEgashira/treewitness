@@ -1,4 +1,4 @@
-# Download the same release's deployment zip before planning.
+# Download local-quality.zip for the provided.al2023 x86_64 runtime from the pinned release.
 variable "package_file" { type = string }
 variable "package_sha256" { type = string }
 variable "app_id" { type = string }

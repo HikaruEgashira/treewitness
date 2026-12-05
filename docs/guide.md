@@ -10,12 +10,8 @@ To produce a record, run the repository's quality suite on a clean checkout of t
 
 ```bash
 set -euo pipefail
-record=.github/local-runs/quality
-digest=$(git ls-tree -rz --full-tree HEAD |
-  RECORD="$record" perl -0ne 'print unless /\t\Q$ENV{RECORD}\E\x00\z/' |
-  git hash-object --stdin)
-mkdir -p "$(dirname "$record")"
-printf 'quality-v1 %s\n' "$digest" > "$record"
+mkdir -p .github/local-runs
+treewitness --revision HEAD > .github/local-runs/quality
 ```
 
 The format uses the NUL-delimited output of `git ls-tree -rz --full-tree`. Modes, object types, blob or submodule IDs and full path bytes contribute to the digest. Only the record path is excluded. Treewitness reconstructs all tree object IDs to detect lossy API path decoding. A truncated or inconsistent tree fails verification.
@@ -30,17 +26,20 @@ Use the public GitHub App manifest in `app-manifest.json` with the generated web
 
 ## Develop and release
 
-Run `python -m unittest discover` with Python 3.11 or newer. Run `terraform init -backend=false` and `terraform validate` at the module root. Build the deployable Python 3.13 x86-64 archive with `python scripts/package.py`. A signed semantic-version tag triggers the release workflow to publish the archive and SHA256SUMS with the repository-scoped workflow token.
+Run `cargo test --locked --workspace` and `terraform init -backend=false && terraform validate`. Build the x86-64 Linux musl target and package the executable for the AL2023 custom runtime.
 
-Released under the MIT License.
+```sh
+cargo build --locked --release --bin bootstrap --target x86_64-unknown-linux-musl
+scripts/package.sh target/x86_64-unknown-linux-musl/release/bootstrap dist/local-quality.zip
+```
 
-Check the released ZIP's GitHub artifact attestation with `gh attestation verify local-quality.zip --repo HikaruEgashira/treewitness`. Run `python scripts/check-history.py` with an authenticated GitHub CLI to verify the historical pleno-dlp fixture over the live API.
+A verified signed tag publishes the native Lambda archive, standalone clients, crate archives and SHA256SUMS in an immutable GitHub release. Verify the archive with `gh attestation verify local-quality.zip --repo HikaruEgashira/treewitness`. Run `treewitness check-history` with an authenticated GitHub CLI to verify the historical pleno-dlp fixture over the live API.
 
 ## Consumer input example
 
 ```hcl
 module "treewitness" {
-  source                     = "git::https://github.com/HikaruEgashira/treewitness.git?ref=v0.2.1"
+  source                     = "git::https://github.com/HikaruEgashira/treewitness.git?ref=v0.3.0"
   app_id                     = var.app_id
   app_private_key_secret_arn = var.app_private_key_secret_arn
   webhook_secret_arn         = var.webhook_secret_arn
@@ -68,38 +67,43 @@ Each verification allows 250 GitHub verification API reads with a maximum of 12 
 
 ## Client SDK and core
 
-Each release contains the Linux Lambda deployment archive, the Python core wheel,
-and a Python SDK wheel that depends on the matching core. Download both wheels
-and SHA256SUMS from the same release. With all three artifacts in the current
-directory, verify and install them in a Python 3.11+ virtual environment.
-
-```sh
-sha256sum -c SHA256SUMS
-python -m pip install --no-index --find-links=. treewitness-sdk==0.2.1
-```
-
-After the client repository's quality suite passes on the tested commit, run
-these commands from its root and sign the resulting record commit.
+Use the [setup instructions](../skills/setup-treewitness/SKILL.md) to install the native CLI for Linux x86-64 or macOS on Intel and Apple Silicon. Run the quality suite on a clean checkout of the tested commit, then create the record.
 
 ```sh
 mkdir -p .github/local-runs
 treewitness --revision HEAD > .github/local-runs/quality
 ```
 
-Python callers can use `treewitness_sdk.record(repository, revision)` to obtain
-the same bytes. To verify a pushed commit using the client's authenticated
-GitHub CLI session, supply a read-only GitHub API transport.
+Rust callers can depend on `treewitness-sdk` to generate a record, or on `treewitness-core` to verify a commit with their own authenticated GitHub transport. Both are available from the signed Git tag.
 
-```python
-import json
-import subprocess
-from treewitness_sdk import verify
-
-def github(path):
-    return json.loads(subprocess.check_output(["gh", "api", path]))
-
-digest = verify(github, "owner/repository", tip_commit_sha, trusted_base_sha)
+```toml
+[dependencies]
+treewitness-sdk = { git = "https://github.com/HikaruEgashira/treewitness", tag = "v0.3.0" }
 ```
 
-Core-only consumers can install the core wheel and import
-`treewitness_core.verify` directly.
+```rust
+let bytes = treewitness_sdk::record(".", "HEAD")?;
+```
+
+The verifier accepts a `Backend` implementation, repository name, head SHA and optional trusted base. The backend fetches GitHub API objects and can persist verified ancestors. The App crate supplies the hosted handlers and the native Lambda bootstrap.
+
+Release downloads also include the three Cargo source archives. To install the CLI from those archives, download and attest the SDK and core archives from the same release. Cargo obtains third-party dependencies from crates.io.
+
+```sh
+version=0.3.0
+tar xf "treewitness-core-$version.crate"
+tar xf "treewitness-sdk-$version.crate"
+cargo install --locked --path "treewitness-sdk-$version" \
+  --config "patch.crates-io.treewitness-core.path='$PWD/treewitness-core-$version'"
+```
+
+## CLI performance
+
+These are medians of 31 fresh processes per client and fixture on an Apple M5 Ultra running macOS 27.2, Git 2.56.0, CPython 3.13.17 (published v0.2.1 CLI) and rustc 1.99.0 (release profile). A warm-up run populated the filesystem cache and checked identical record bytes. Trials alternated client order and used local Git objects. Wall time uses a monotonic clock. CPU is user plus system time and RSS is the kernel peak from wait4. Each table entry gives the v0.2.1 value followed by the Rust value.
+
+| Input | Wall (ms) | CPU (ms) | Peak RSS (MiB) |
+| --- | ---: | ---: | ---: |
+| CLI help | 24.739 → 2.534 | 22.440 → 1.734 | 21.688 → 2.359 |
+| Treewitness at bc08ce4, 23 leaves | 22.995 → 6.429 | 21.169 → 5.467 | 21.500 → 8.344 |
+| pleno-dlp at 66f6f5f, 2,184 leaves | 26.135 → 9.074 | 24.298 → 8.138 | 22.891 → 10.016 |
+| Synthetic tree, 100,000 leaves | 58.892 → 25.793 | 58.461 → 27.072 | 65.375 → 10.938 |

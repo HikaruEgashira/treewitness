@@ -1,0 +1,20 @@
+[package]
+name = "treewitness-sdk"
+description = "Generate and verify Treewitness quality records for Git repositories"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "treewitness"
+path = "src/main.rs"
+
+[dependencies]
+lexopt = "0.3"
+memchr = "2"
+serde_json = "1"
+treewitness-core = { path = "../core", version = "0.3.0" }
+
+[dev-dependencies]
+tempfile = "3"

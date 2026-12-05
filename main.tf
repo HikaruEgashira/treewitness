@@ -147,7 +147,7 @@ resource "aws_lambda_function" "function" {
   for_each                       = local.functions
   function_name                  = "${var.name}-${each.key}"
   role                           = aws_iam_role.function[each.key].arn
-  runtime                        = "python3.13"
+  runtime                        = "provided.al2023"
   handler                        = "app.${each.key}"
   architectures                  = ["x86_64"]
   filename                       = var.package_file
