@@ -1,7 +1,4 @@
-__pycache__/
 .terraform/
 *.tfstate*
 dist/
-.venv/
-build/
-*.egg-info/
+/target/

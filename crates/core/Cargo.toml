@@ -1,0 +1,12 @@
+[package]
+name = "treewitness-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Verify signed first-parent Git history and Treewitness quality records"
+
+[dependencies]
+hex = "0.4"
+serde_json = "1"
+sha1 = "0.10"

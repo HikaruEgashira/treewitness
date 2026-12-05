@@ -28,6 +28,6 @@ https://github.com/HikaruEgashira/treewitness/blob/main/skills/setup-treewitness
 
 ## 使う人に応じた配布物
 
-開発者は **SDK** で検査済みのソースを記録できます。リリース担当者は **App** が対象コミットに付ける GitHub Check を確認できます。独自のツールから同じ基準で照合したい人は **core** を利用できます。3つをひとつのリリースとして配布します。
+開発者はネイティブ CLI または Rust の **SDK** で検査済みのソースを記録できます。リリース担当者は **App** が対象コミットに付ける GitHub Check を確認できます。独自のツールから同じ基準で照合したい人は **core** を利用できます。3つをひとつのリリースとして配布します。
 
 [利用・セルフホストの手順](docs/guide.md) · [リリース一覧](https://github.com/HikaruEgashira/treewitness/releases) · [MIT License](LICENSE)

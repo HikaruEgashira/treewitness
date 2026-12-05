@@ -1,4 +1,4 @@
-# Download the same release's deployment zip before planning.
+# Download local-quality.zip for the provided.al2023 x86_64 runtime from the pinned release.
 variable "package_file" { type = string }
 variable "package_sha256" { type = string }
 variable "app_id" { type = string }
@@ -13,7 +13,7 @@ variable "repo_policies" {
 }
 
 module "quality" {
-  source                     = "../.."
+  source                     = "../../terraform/modules/treewitness"
   app_id                     = var.app_id
   app_private_key_secret_arn = var.app_private_key_secret_arn
   webhook_secret_arn         = var.webhook_secret_arn

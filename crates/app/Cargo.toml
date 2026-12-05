@@ -1,0 +1,31 @@
+[package]
+name = "treewitness-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native Treewitness GitHub App Lambda handlers"
+repository.workspace = true
+
+[[bin]]
+name = "bootstrap"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+aws-credential-types = "1"
+aws-sigv4 = { version = "1", default-features = false, features = ["sign-http", "http1"] }
+base64 = "0.22"
+hex = "0.4"
+pem = "3"
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = { version = "0.3", features = ["parsing"] }
+treewitness-core = { path = "../core", version = "0.3.0" }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tiny_http = "0.12"
+rand_chacha = "0.3"
+rsa = "0.9"

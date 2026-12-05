@@ -16,7 +16,7 @@ locals {
   }
   common_env = {
     PUBLIC_ENROLLMENT = tostring(var.public_enrollment)
-    REPO_POLICIES     = jsonencode(var.repo_policies)
+    REPO_POLICIES     = jsonencode({ for name, policy in var.repo_policies : lower(name) => policy })
   }
   function_env = {
     worker = local.worker_env
@@ -147,7 +147,7 @@ resource "aws_lambda_function" "function" {
   for_each                       = local.functions
   function_name                  = "${var.name}-${each.key}"
   role                           = aws_iam_role.function[each.key].arn
-  runtime                        = "python3.13"
+  runtime                        = "provided.al2023"
   handler                        = "app.${each.key}"
   architectures                  = ["x86_64"]
   filename                       = var.package_file

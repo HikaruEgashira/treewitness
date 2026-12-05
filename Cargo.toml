@@ -1,0 +1,14 @@
+[workspace]
+members = ["crates/core", "crates/sdk", "crates/app", "xtask"]
+resolver = "3"
+
+[workspace.package]
+version = "0.3.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/HikaruEgashira/treewitness"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
