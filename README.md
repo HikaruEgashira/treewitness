@@ -33,3 +33,5 @@ Use the public GitHub App manifest in `app-manifest.json` with the generated web
 Run `python -m unittest discover` in an environment with boto3 and the pinned runtime requirements installed. Run `terraform init -backend=false` and `terraform validate` at the module root. Build the deployable Python 3.13 x86-64 archive with `python scripts/package.py`. A signed semantic-version tag triggers the release workflow to publish the archive and SHA256SUMS with the repository-scoped workflow token.
 
 Released under the MIT License.
+
+Check the released ZIP's GitHub artifact attestation with `gh attestation verify local-quality.zip --repo HikaruEgashira/terraform-aws-treewitness`. Run `python scripts/check-history.py` with an authenticated GitHub CLI to verify the historical pleno-dlp fixture over the live API.
