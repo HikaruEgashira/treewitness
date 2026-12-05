@@ -1,0 +1,8 @@
+{
+  "name": "Treewitness",
+  "url": "https://github.com/HikaruEgashira/terraform-aws-treewitness",
+  "hook_attributes": {"url": "https://replace-with-webhook-url.invalid", "active": true},
+  "public": true,
+  "default_permissions": {"contents": "read", "checks": "write"},
+  "default_events": ["push"]
+}

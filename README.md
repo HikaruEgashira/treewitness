@@ -1,0 +1,35 @@
+# Treewitness
+
+Treewitness publishes the GitHub check **Treewitness / local-quality** on the exact commit pushed to `main`. It reads Git objects through the GitHub API. Repository scripts, binaries, symlinks and submodules are never executed or followed. The check attests that the signed history contains a matching quality record. The signer is responsible for running the suite before creating that record.
+
+## Use in a repository
+
+Install the operator's public GitHub App for the selected repository and commit a `.github/local-runs/quality` record. The hosted design supports free, quota-limited checks for public repositories. This module can also be self-hosted in an AWS account. Hosted availability and the installation URL depend on the operator's registered App.
+
+To produce a record, run the repository's quality suite on a clean checkout of the intended commit. After it passes, compute the digest of that commit with the following commands, commit the record with a verified signature, and push. Every other tracked file must match the tested tree.
+
+```bash
+set -euo pipefail
+record=.github/local-runs/quality
+digest=$(git ls-tree -rz --full-tree HEAD |
+  RECORD="$record" perl -0ne 'print unless /\t\Q$ENV{RECORD}\E\x00\z/' |
+  git hash-object --stdin)
+mkdir -p "$(dirname "$record")"
+printf 'quality-v1 %s\n' "$digest" > "$record"
+```
+
+The format uses the NUL-delimited output of `git ls-tree -rz --full-tree`. Modes, object types, blob or submodule IDs and full path bytes contribute to the digest. Only the record path is excluded. Treewitness reconstructs all tree object IDs to detect lossy API path decoding. A truncated or inconsistent tree fails verification.
+
+Public onboarding verifies GitHub's signature verdict for every commit on the first-parent path, including the root. For an explicitly configured repository, the operator pins the installation ID, repository ID and trusted base commit. Each commit after that base must be verified and the base must be reachable through first parents. Repository content cannot override the operator's base. Configure GitHub rulesets to require this check from the specific Treewitness integration ID to prevent a check with the same name from another publisher satisfying policy.
+
+## Deploy
+
+The root of this repository is a Terraform module. Pin its Git source to a signed release tag or its full commit SHA. Download the matching release's `local-quality.zip` and validate its SHA-256 before deployment. Pass the local path and the base64-encoded raw digest as module inputs. The module checks the archive digest during planning. The example in `examples/` documents the inputs.
+
+Use the public GitHub App manifest in `app-manifest.json` with the generated webhook URL in place of the placeholder. GitHub assigns the final App name and slug. Set up Secrets Manager entries for the App private key and webhook secret and pass only their ARNs to Terraform. Restrict administrative access to the App, signing key, verified-state table and Lambda code. The App needs read access to contents and write access to checks. GitHub grants metadata access automatically.
+
+## Develop and release
+
+Run `python -m unittest discover` in an environment with boto3 and the pinned runtime requirements installed. Run `terraform init -backend=false` and `terraform validate` at the module root. Build the deployable Python 3.13 x86-64 archive with `python scripts/package.py`. A signed semantic-version tag triggers the release workflow to publish the archive and SHA256SUMS with the repository-scoped workflow token.
+
+Released under the MIT License.

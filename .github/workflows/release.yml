@@ -1,0 +1,22 @@
+name: Release
+on:
+  push:
+    tags: ['v*.*.*']
+permissions: {}
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv /tmp/release-env
+          /tmp/release-env/bin/pip install boto3 -r requirements.txt
+          /tmp/release-env/bin/python -m unittest discover
+          /tmp/release-env/bin/python scripts/package.py
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/local-quality.zip dist/SHA256SUMS
