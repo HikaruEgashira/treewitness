@@ -6,13 +6,19 @@ Treewitness の出発点は、従来 CI が担ってきたテスト実行と合�
 
 ## はじめる
 
-[Treewitness を GitHub にインストール](https://github.com/apps/treewitness/installations/new) し、検査したい公開リポジトリを選びます。対象リポジトリを開いたコーディングエージェントに、次の一行を貼り付けてください。
+### 1. GitHub App をインストール
+
+[Treewitness をインストール](https://github.com/apps/treewitness/installations/new)して、検査対象の公開リポジトリを選びます。
+
+### 2. セットアッププロンプトをコピー
+
+対象リポジトリをコーディングエージェントで開き、次の一行を貼り付けます。
 
 ```text
-https://github.com/HikaruEgashira/treewitness/blob/main/skills/setup-treewitness/SKILL.md に沿って、このリポジトリのローカル検査を Treewitness に接続し、最初のコミットでチェックが通るところまで確認して。
+https://github.com/HikaruEgashira/treewitness/blob/main/skills/setup-treewitness/SKILL.md を読み、このリポジトリの既存テストをエージェント実行環境で実行して合格記録を作成し、main に取り込まれたコミットの SHA で公式 App の「Treewitness / local-quality」が成功したことを確認してください。
 ```
 
-手順を自分で確認する場合も、同じ[導入スキル](skills/setup-treewitness/SKILL.md)を使えます。
+[導入手順を読む](skills/setup-treewitness/SKILL.md)
 
 ## 考え方
 
