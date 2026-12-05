@@ -98,7 +98,7 @@ impl Config {
             webhook_secret: value("WEBHOOK_SECRET_ARN"),
             private_key: value("PRIVATE_KEY_SECRET_ARN"),
             app_id: value("APP_ID"),
-            install_limit: value("INSTALLATION_HOURLY_LIMIT"),
+            install_limit: env::var("INSTALLATION_HOURLY_LIMIT").unwrap_or_else(|_| "60".into()),
             global_limit: value("GLOBAL_HOURLY_LIMIT"),
         })
     }

@@ -1,6 +1,6 @@
 use std::{
     borrow::Cow,
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -16,6 +16,32 @@ use crate::{
 
 const MAX_BODY: usize = 6 * 1024 * 1024;
 
+/// Four sweeps per hour share at most one quarter of the installation's verification quota.
+fn sweep_window(tick: u64, hourly_limit: u64, repositories: usize) -> (usize, usize) {
+    let accrued = |tick: u128| tick * u128::from(hourly_limit) / 16;
+    let from = accrued(u128::from(tick));
+    let to = accrued(u128::from(tick) + 1);
+    (
+        (from % repositories as u128) as usize,
+        (to - from).min(repositories as u128) as usize,
+    )
+}
+
+#[test]
+fn scheduled_sweeps_rotate_without_starving_pushes_or_repositories() {
+    let mut seen = HashSet::new();
+    for tick in 0..20 {
+        let (start, count) = sweep_window(tick, 60, 67);
+        for i in 0..count {
+            seen.insert((start + i) % 67);
+        }
+    }
+    assert_eq!(seen.len(), 67);
+    assert_eq!((0..4).map(|t| sweep_window(t, 60, 67).1).sum::<usize>(), 15);
+    assert_eq!((0..16).map(|t| sweep_window(t, 1, 67).1).sum::<usize>(), 1);
+    assert_eq!(sweep_window(4, 60, 1).1, 1);
+}
+
 impl<S: Services> Handlers<S> {
     fn event_jobs(&self, kind: &str, event: &Value, occurrence: &str) -> Result<Vec<Job>> {
         ensure!(event.is_object(), "invalid event");
@@ -25,7 +51,12 @@ impl<S: Services> Handlers<S> {
         let (repositories, sha) = match (kind, event["action"].as_str()) {
             ("push", _) => {
                 let sha = event["after"].as_str().unwrap_or_default();
-                if event["ref"] != "refs/heads/main"
+                let branch = event["ref"]
+                    .as_str()
+                    .and_then(|r| r.strip_prefix("refs/heads/"));
+                let default_branch = event["repository"]["default_branch"].as_str();
+                if branch.is_none()
+                    || branch != default_branch
                     || event["deleted"].as_bool().unwrap_or(false)
                     || !valid_sha(sha)
                     || sha.bytes().all(|b| b == b'0')
@@ -159,15 +190,30 @@ impl<S: Services> Handlers<S> {
     pub(crate) fn reconcile(&self) -> Result<()> {
         let now = self.services.now();
         let occurrence = format!("schedule#{}", now / 900);
+        let limit = self
+            .config
+            .install_limit
+            .parse::<u64>()
+            .context("invalid installation hourly limit")?;
+        let mut installations = BTreeMap::new();
         for (repo, rule) in &self.config.policies {
-            self.enqueue(&Job {
-                repo: repo.clone(),
-                install: rule.installation_id,
-                repo_id: rule.repository_id,
-                private: true,
-                sha: None,
-                occurrence: Some(occurrence.clone()),
-            })?;
+            installations
+                .entry(rule.installation_id)
+                .or_insert_with(Vec::new)
+                .push((repo, rule));
+        }
+        for repositories in installations.values() {
+            let (start, count) = sweep_window(now / 900, limit, repositories.len());
+            for (repo, rule) in repositories.iter().cycle().skip(start).take(count).copied() {
+                self.enqueue(&Job {
+                    repo: repo.clone(),
+                    install: rule.installation_id,
+                    repo_id: rule.repository_id,
+                    private: true,
+                    sha: None,
+                    occurrence: Some(occurrence.clone()),
+                })?;
+            }
         }
         let token = self
             .services
