@@ -13,7 +13,7 @@ variable "repo_policies" {
 }
 
 module "quality" {
-  source                     = "../.."
+  source                     = "../../terraform/modules/treewitness"
   app_id                     = var.app_id
   app_private_key_secret_arn = var.app_private_key_secret_arn
   webhook_secret_arn         = var.webhook_secret_arn

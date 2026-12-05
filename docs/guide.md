@@ -20,17 +20,25 @@ Public onboarding verifies GitHub's signature verdict for every commit on the fi
 
 ## Deploy
 
-The root of this repository is a Terraform module. Pin its Git source to a signed release tag or its full commit SHA. Download the matching release's `local-quality.zip` and validate its SHA-256 before deployment. Pass the local path and the base64-encoded raw digest as module inputs. The module checks the archive digest during planning. The example in `examples/` documents the inputs.
+The Terraform module lives in `terraform/modules/treewitness`. Pin its Git source to a signed release tag or its full commit SHA. Download the matching release's `local-quality.zip` and validate its SHA-256 before deployment. Pass the local path and the base64-encoded raw digest as module inputs. The module checks the archive digest during planning. The working configuration in `examples/self-hosted/` shows the inputs.
 
 Use the public GitHub App manifest in `app-manifest.json` with the generated webhook URL in place of the placeholder. GitHub assigns the final App name and slug. Set up Secrets Manager entries for the App private key and webhook secret and pass only their ARNs to Terraform. Restrict administrative access to the App, signing key, verified-state table and Lambda code. The App needs read access to contents and write access to checks. GitHub grants metadata access automatically.
 
 ## Develop and release
 
-Run `cargo test --locked --workspace` and `terraform init -backend=false && terraform validate`. Build the x86-64 Linux musl target and package the executable for the AL2023 custom runtime.
+Use Nix with flakes enabled from the repository root. The committed `flake.lock` pins the developer shell used by the release workflow.
 
 ```sh
-cargo build --locked --release --bin bootstrap --target x86_64-unknown-linux-musl
-scripts/package.sh target/x86_64-unknown-linux-musl/release/bootstrap dist/local-quality.zip
+nix flake check
+nix develop --command cargo test --locked --workspace
+nix develop --command terraform -chdir=examples/self-hosted init -backend=false
+nix develop --command terraform -chdir=examples/self-hosted validate
+```
+
+On x86-64 Linux, build the static musl client and Lambda archive together. On macOS, pass `aarch64-apple-darwin` or `x86_64-apple-darwin` to build the corresponding client.
+
+```sh
+nix develop --command cargo run --locked -p xtask -- distribution x86_64-unknown-linux-musl
 ```
 
 A verified signed tag publishes the native Lambda archive, standalone clients, crate archives and SHA256SUMS in an immutable GitHub release. Verify the archive with `gh attestation verify local-quality.zip --repo HikaruEgashira/treewitness`. Run `treewitness check-history` with an authenticated GitHub CLI to verify the historical pleno-dlp fixture over the live API.
@@ -39,7 +47,7 @@ A verified signed tag publishes the native Lambda archive, standalone clients, c
 
 ```hcl
 module "treewitness" {
-  source                     = "git::https://github.com/HikaruEgashira/treewitness.git?ref=v0.3.0"
+  source                     = "git::https://github.com/HikaruEgashira/treewitness.git//terraform/modules/treewitness?ref=v0.3.0"
   app_id                     = var.app_id
   app_private_key_secret_arn = var.app_private_key_secret_arn
   webhook_secret_arn         = var.webhook_secret_arn
