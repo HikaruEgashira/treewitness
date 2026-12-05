@@ -14,7 +14,7 @@ jobs:
           persist-credentials: false
       - run: |
           python3 -m venv /tmp/release-env
-          /tmp/release-env/bin/pip install boto3 -r requirements.txt
+          /tmp/release-env/bin/pip install boto3 "$(cut -d' ' -f1 requirements.txt | head -1)"
           /tmp/release-env/bin/python -m unittest discover
           /tmp/release-env/bin/python scripts/package.py
       - env:
