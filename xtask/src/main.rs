@@ -130,7 +130,7 @@ fn distribution(target: &str) -> Result<()> {
             &["validate"],
         ] {
             run(Command::new("terraform")
-                .arg("-chdir=examples/self-hosted")
+                .arg("-chdir=terraform/modules/treewitness")
                 .args(args))?;
         }
         cargo(&["test", "--workspace", "--locked"])?;
