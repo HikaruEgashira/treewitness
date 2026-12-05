@@ -20,7 +20,7 @@ Public onboarding verifies GitHub's signature verdict for every commit on the fi
 
 ## Deploy
 
-The Terraform module lives in `terraform/modules/treewitness`. Pin its Git source to a signed release tag or its full commit SHA. Download the matching release's `local-quality.zip` and validate its SHA-256 before deployment. Pass the local path and the base64-encoded raw digest as module inputs. The module checks the archive digest during planning. The working configuration in `examples/self-hosted/` shows the inputs.
+The Terraform module lives in `terraform/modules/treewitness`. Pin its Git source to a signed release tag or its full commit SHA. Download the matching release's `local-quality.zip` and validate its SHA-256 before deployment. Pass the local path and the base64-encoded raw digest as module inputs. The module checks the archive digest during planning.
 
 Use the public GitHub App manifest in `app-manifest.json` with the generated webhook URL in place of the placeholder. GitHub assigns the final App name and slug. Set up Secrets Manager entries for the App private key and webhook secret and pass only their ARNs to Terraform. Restrict administrative access to the App, signing key, verified-state table and Lambda code. The App needs read access to contents and write access to checks. GitHub grants metadata access automatically.
 
@@ -31,8 +31,8 @@ Use Nix with flakes enabled from the repository root. The committed `flake.lock`
 ```sh
 nix flake check
 nix develop --command cargo test --locked --workspace
-nix develop --command terraform -chdir=examples/self-hosted init -backend=false
-nix develop --command terraform -chdir=examples/self-hosted validate
+nix develop --command terraform -chdir=terraform/modules/treewitness init -backend=false
+nix develop --command terraform -chdir=terraform/modules/treewitness validate
 ```
 
 On x86-64 Linux the flake supplies the Rust musl target and C linker. Build the static musl client and Lambda archive together. On macOS, pass `aarch64-apple-darwin` or `x86_64-apple-darwin` to build the corresponding client.
