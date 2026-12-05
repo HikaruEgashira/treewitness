@@ -14,10 +14,11 @@ locals {
     INSTALLATION_HOURLY_LIMIT = tostring(var.installation_hourly_limit)
     GLOBAL_HOURLY_LIMIT       = tostring(var.global_hourly_limit)
   }
-  common_env = {
-    PUBLIC_ENROLLMENT = tostring(var.public_enrollment)
-    REPO_POLICIES     = jsonencode({ for name, policy in var.repo_policies : lower(name) => policy })
-  }
+  policy_json = jsonencode({ for name, policy in var.repo_policies : lower(name) => policy })
+  common_env = merge(
+    { PUBLIC_ENROLLMENT = tostring(var.public_enrollment) },
+    var.policy_layer ? { REPO_POLICIES_FILE = "/opt/treewitness/policies.json" } : { REPO_POLICIES = local.policy_json }
+  )
   function_env = {
     worker = local.worker_env
     webhook = {
@@ -143,11 +144,31 @@ resource "aws_iam_role_policy" "function" {
   })
 }
 
+data "archive_file" "policies" {
+  count                   = var.policy_layer ? 1 : 0
+  type                    = "zip"
+  output_path             = "${path.root}/.terraform/treewitness-${var.name}-${sha256(local.policy_json)}.zip"
+  source_content          = local.policy_json
+  source_content_filename = "treewitness/policies.json"
+}
+
+resource "aws_lambda_layer_version" "policies" {
+  count            = var.policy_layer ? 1 : 0
+  layer_name       = "${var.name}-policies"
+  filename         = data.archive_file.policies[0].output_path
+  source_code_hash = data.archive_file.policies[0].output_base64sha256
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
 resource "aws_lambda_function" "function" {
   for_each                       = local.functions
   function_name                  = "${var.name}-${each.key}"
   role                           = aws_iam_role.function[each.key].arn
   runtime                        = "provided.al2023"
+  layers                         = aws_lambda_layer_version.policies[*].arn
   handler                        = "app.${each.key}"
   architectures                  = ["x86_64"]
   filename                       = var.package_file

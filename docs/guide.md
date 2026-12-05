@@ -115,3 +115,5 @@ These are medians of 31 fresh processes per client and fixture on an Apple M5 Ul
 | Treewitness at bc08ce4, 23 leaves | 22.995 → 6.429 | 21.169 → 5.467 | 21.500 → 8.344 |
 | pleno-dlp at 66f6f5f, 2,184 leaves | 26.135 → 9.074 | 24.298 → 8.138 | 22.891 → 10.016 |
 | Synthetic tree, 100,000 leaves | 58.892 → 25.793 | 58.461 → 27.072 | 65.375 → 10.938 |
+
+For larger installations, set the Terraform module input `policy_layer = true`. Terraform packages the operator's repository policies in a private Lambda layer and mounts the same immutable layer version in all three functions. The runtime reads it at startup without a network request. The deployment role needs permission to publish, read and delete versions of the module's `<name>-policies` layer.

@@ -127,3 +127,9 @@ variable "permissions_boundary" {
     error_message = "Set permissions_boundary to the ARN of an IAM managed policy."
   }
 }
+
+variable "policy_layer" {
+  type        = bool
+  description = "Load repository policies from a private, versioned Lambda layer to support policy maps larger than the environment variable limit."
+  default     = false
+}
