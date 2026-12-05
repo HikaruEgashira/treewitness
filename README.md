@@ -34,13 +34,13 @@ Run `python -m unittest discover` with Python 3.11 or newer. Run `terraform init
 
 Released under the MIT License.
 
-Check the released ZIP's GitHub artifact attestation with `gh attestation verify local-quality.zip --repo HikaruEgashira/terraform-aws-treewitness`. Run `python scripts/check-history.py` with an authenticated GitHub CLI to verify the historical pleno-dlp fixture over the live API.
+Check the released ZIP's GitHub artifact attestation with `gh attestation verify local-quality.zip --repo HikaruEgashira/treewitness`. Run `python scripts/check-history.py` with an authenticated GitHub CLI to verify the historical pleno-dlp fixture over the live API.
 
 ## Consumer input example
 
 ```hcl
 module "treewitness" {
-  source                     = "git::https://github.com/HikaruEgashira/terraform-aws-treewitness.git?ref=v0.1.0"
+  source                     = "git::https://github.com/HikaruEgashira/treewitness.git?ref=v0.2.0"
   app_id                     = var.app_id
   app_private_key_secret_arn = var.app_private_key_secret_arn
   webhook_secret_arn         = var.webhook_secret_arn
@@ -65,3 +65,41 @@ Store the App private key as a PEM string and the webhook secret as raw text. Ha
 Default admission is 60 jobs per installation and 600 jobs across the deployment per UTC hour. Quotas are shared across workers and apply to retries that acquire a fresh lease. An exhausted quota leaves a required check pending or absent. The SQS worker retries after the visibility timeout and moves exhausted messages to the dead-letter queue after six receives. Operators can redrive this queue after resolving a persistent fault. Admission limits bound verification work. AWS also bills the operator for ingress, rejected requests, storage and retries.
 
 Each verification allows 250 GitHub verification API reads with a maximum of 12 MiB per response. A history longer than the budget needs a previously verified ancestor or, on an operator-managed installation, an explicitly reviewed trusted base. The scheduler reconciles configured repositories every 15 minutes and considers up to eight failed deliveries from the latest 100 webhook attempts per sweep. A public repository can trigger a fresh verification with another push to main. Check delivery is best-effort during service or GitHub outages.
+
+## Client SDK and core
+
+Each release contains the Linux Lambda deployment archive, the Python core wheel,
+and a Python SDK wheel that depends on the matching core. Download both wheels
+and SHA256SUMS from the same release. With all three artifacts in the current
+directory, verify and install them in a Python 3.11+ virtual environment.
+
+```sh
+sha256sum -c SHA256SUMS
+python -m pip install --no-index --find-links=. treewitness-sdk==0.2.0
+```
+
+After the client repository's quality suite passes on the tested commit, run
+these commands from its root and sign the resulting record commit.
+
+```sh
+mkdir -p .github/local-runs
+treewitness --revision HEAD > .github/local-runs/quality
+```
+
+Python callers can use `treewitness_sdk.record(repository, revision)` to obtain
+the same bytes. To verify a pushed commit using the client's authenticated
+GitHub CLI session, supply a read-only GitHub API transport.
+
+```python
+import json
+import subprocess
+from treewitness_sdk import verify
+
+def github(path):
+    return json.loads(subprocess.check_output(["gh", "api", path]))
+
+digest = verify(github, "owner/repository", tip_commit_sha, trusted_base_sha)
+```
+
+Core-only consumers can install the core wheel and import
+`treewitness_core.verify` directly.

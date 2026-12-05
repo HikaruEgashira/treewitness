@@ -14,7 +14,7 @@ from functools import lru_cache
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-import verifier
+import treewitness_core as verifier
 
 CHECK = "Treewitness / local-quality"
 VERSION = "quality-v1-1"

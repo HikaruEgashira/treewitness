@@ -3,6 +3,8 @@ on:
   push:
     tags: ['v*.*.*']
 permissions: {}
+env:
+  SOURCE_DATE_EPOCH: "315532800"
 jobs:
   release:
     runs-on: ubuntu-24.04
@@ -18,9 +20,14 @@ jobs:
           python3 -m venv /tmp/release-env
           /tmp/release-env/bin/python -m unittest discover
           /tmp/release-env/bin/python scripts/package.py
+          (cd dist && sha256sum -c SHA256SUMS)
+          python3 -m venv /tmp/client-env
+          /tmp/client-env/bin/pip install --no-index --find-links=dist "treewitness-sdk==${GITHUB_REF_NAME#v}"
+          (cd /tmp && /tmp/client-env/bin/treewitness --repo "$GITHUB_WORKSPACE")
+          (cd /tmp && /tmp/client-env/bin/python -c 'from treewitness_sdk import verify')
       - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
         with:
-          subject-path: dist/local-quality.zip
+          subject-path: dist/*
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/local-quality.zip dist/SHA256SUMS
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/*

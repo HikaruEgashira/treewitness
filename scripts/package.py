@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as directory:
     for wheel in sorted(downloads.glob("*.whl")):
         with ZipFile(wheel) as library:
             library.extractall(stage)
-    for name in ("app.py", "verifier.py"):
+    for name in ("app.py", "treewitness_core.py"):
         (stage / name).write_bytes((ROOT / name).read_bytes())
     with ZipFile(archive, "w") as output:
         for path in sorted(stage.rglob("*")):
@@ -32,5 +32,14 @@ with tempfile.TemporaryDirectory() as directory:
                 info.external_attr = 0o100644 << 16
                 output.writestr(info, path.read_bytes())
 digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-(DIST / "SHA256SUMS").write_text(f"{digest}  {archive.name}\n")
 print(digest)
+
+for project in (ROOT, ROOT / "sdk"):
+    subprocess.run([sys.executable, "-m", "pip", "wheel", "--no-deps",
+                    "--wheel-dir", str(DIST), str(project)], check=True)
+assets = [archive, *(DIST / name for name in
+                     ("treewitness_core-0.2.0-py3-none-any.whl",
+                      "treewitness_sdk-0.2.0-py3-none-any.whl"))]
+(DIST / "SHA256SUMS").write_text("".join(
+    f"{hashlib.sha256(asset.read_bytes()).hexdigest()}  {asset.name}\n" for asset in assets
+))

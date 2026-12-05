@@ -1,6 +1,6 @@
 import unittest
 
-from verifier import Rejected, object_hash, verify
+from treewitness_core import Rejected, object_hash, verify
 
 BASE = "1" * 40
 MID = "2" * 40
