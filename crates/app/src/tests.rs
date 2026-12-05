@@ -410,7 +410,7 @@ fn reconcile_scans_pages_to_horizon_before_redelivering_and_isolates_failures() 
 #[test]
 fn app_jwt_signs_short_lived_rs256_claims_with_current_secret() -> Result<()> {
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use rand_chacha::{ChaCha20Rng, rand_core::SeedableRng};
+    use chacha20::{ChaCha20Rng, rand_core::SeedableRng};
     use ring::signature::{RSA_PKCS1_2048_8192_SHA256, RsaKeyPair, UnparsedPublicKey};
     use rsa::{
         RsaPrivateKey,
