@@ -1151,7 +1151,7 @@ dependencies = [
  "anyhow",
  "aws-credential-types",
  "aws-sigv4",
- "base64 0.22.1",
+ "base64 0.23.1",
  "hex",
  "pem",
  "rand_chacha",
