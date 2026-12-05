@@ -26,29 +26,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - run: rustup target add "$TARGET"
-      - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y musl-tools
-          cargo test --workspace --locked
-          cargo package --workspace --locked
-          cargo build --locked --release --bin bootstrap --target "$TARGET"
-          scripts/package.sh "target/$TARGET/release/bootstrap" dist/local-quality.zip
-          scripts/package.sh "target/$TARGET/release/bootstrap" /tmp/repeat.zip
-          cmp dist/local-quality.zip /tmp/repeat.zip
-          mkdir /tmp/treewitness-lambda
-          unzip -q dist/local-quality.zip -d /tmp/treewitness-lambda
-          test -x /tmp/treewitness-lambda/bootstrap
-          file /tmp/treewitness-lambda/bootstrap | grep -E 'ELF 64-bit.*x86-64'
-          if readelf -l /tmp/treewitness-lambda/bootstrap | grep INTERP; then exit 1; fi
-          TREEWITNESS_BOOTSTRAP=/tmp/treewitness-lambda/bootstrap cargo test --locked -p treewitness-app --test runtime
-          cp target/package/*.crate dist/
-      - run: |
-          cargo build --locked --release --bin treewitness --target "$TARGET"
-          mkdir -p dist
-          cp "target/$TARGET/release/treewitness" "dist/treewitness-$TARGET"
-          "dist/treewitness-$TARGET" --revision HEAD
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877
+      - run: nix develop --no-update-lock-file --command cargo run --locked -p xtask -- distribution "$TARGET"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: distribution-${{ matrix.target }}
@@ -66,6 +45,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: distribution-*
@@ -73,14 +53,10 @@ jobs:
           path: dist
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tag_object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq 'select(.object.type == "tag") | .object.sha')
-          gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object" | jq -e --arg tag "$GITHUB_REF_NAME" --arg sha "$(git rev-parse HEAD)" '.tag == $tag and .object.sha == $sha and .verification.verified'
-          cargo metadata --no-deps --format-version 1 | jq -e --arg version "${GITHUB_REF_NAME#v}" 'all(.packages[]; .version == $version)'
-          (cd dist && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS)
+        run: nix develop --no-update-lock-file --command cargo run --locked -p xtask -- prepare-release
       - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
         with:
           subject-path: dist/*
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/*
+        run: nix develop --no-update-lock-file --command cargo run --locked -p xtask -- publish-release
