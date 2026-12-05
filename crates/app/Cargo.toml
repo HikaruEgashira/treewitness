@@ -26,6 +26,6 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
+chacha20 = { version = "0.10", default-features = false, features = ["rng"] }
 tiny_http = "0.12"
-rand_chacha = "0.3"
-rsa = "0.9"
+rsa = "0.10"
