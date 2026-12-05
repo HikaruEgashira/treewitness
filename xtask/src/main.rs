@@ -110,7 +110,7 @@ fn lambda(target_dir: &Path) -> Result<()> {
         .env("TREEWITNESS_BOOTSTRAP", &extracted))
 }
 
-fn distribution(target: &str) -> Result<()> {
+fn distribution(target: &str, run_workspace_tests: bool) -> Result<()> {
     ensure!(TARGETS.contains(&target), "unsupported target {target}");
     let metadata: Value = serde_json::from_str(&output(
         "cargo",
@@ -133,7 +133,9 @@ fn distribution(target: &str) -> Result<()> {
                 .arg("-chdir=terraform/modules/treewitness")
                 .args(args))?;
         }
-        cargo(&["test", "--workspace", "--locked"])?;
+        if run_workspace_tests {
+            cargo(&["test", "--workspace", "--locked"])?;
+        }
         cargo(&["package", "--workspace", "--exclude", "xtask", "--locked"])?;
         lambda(target_dir)?;
         for name in CRATES {
@@ -277,11 +279,14 @@ fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.as_slice() {
         [cmd, input, dest] if cmd == "package" => package(Path::new(input), Path::new(dest)),
-        [cmd, target] if cmd == "distribution" => distribution(target),
+        [cmd, target] if cmd == "distribution" => distribution(target, true),
+        [cmd, target, flag] if cmd == "distribution" && flag == "--skip-workspace-tests" => {
+            distribution(target, false)
+        }
         [cmd] if cmd == "prepare-release" => prepare_release(),
         [cmd] if cmd == "publish-release" => publish_release(),
         _ => bail!(
-            "usage: xtask package INPUT OUTPUT | distribution TARGET | prepare-release | publish-release"
+            "usage: xtask package INPUT OUTPUT | distribution TARGET [--skip-workspace-tests] | prepare-release | publish-release"
         ),
     }
 }
