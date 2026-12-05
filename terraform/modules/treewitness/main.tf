@@ -27,9 +27,10 @@ locals {
       QUEUE_URL          = aws_sqs_queue.jobs.url
     }
     reconcile = {
-      APP_ID                 = var.app_id
-      PRIVATE_KEY_SECRET_ARN = var.app_private_key_secret_arn
-      QUEUE_URL              = aws_sqs_queue.jobs.url
+      INSTALLATION_HOURLY_LIMIT = tostring(var.installation_hourly_limit)
+      APP_ID                    = var.app_id
+      PRIVATE_KEY_SECRET_ARN    = var.app_private_key_secret_arn
+      QUEUE_URL                 = aws_sqs_queue.jobs.url
     }
   }
 }

@@ -83,7 +83,7 @@ fn setup() -> Handlers<Mock> {
     }
 }
 fn repo() -> Value {
-    json!({"full_name":"Example/Code","id":1,"private":true})
+    json!({"full_name":"Example/Code","id":1,"private":true,"default_branch":"main"})
 }
 fn job() -> Job {
     serde_json::from_value(
@@ -179,6 +179,34 @@ fn policy_is_bound_to_installation_repository_visibility_and_ref() {
 }
 
 #[test]
+fn enqueues_only_the_default_branch_named_in_the_signed_push() {
+    for (branch, accepted) in [
+        ("refs/heads/release/stable", true),
+        ("refs/heads/main", false),
+        ("refs/tags/release/stable", false),
+    ] {
+        let app = setup();
+        let mut payload = push();
+        payload["repository"]["default_branch"] = json!("release/stable");
+        payload["ref"] = json!(branch);
+        app.services
+            .respond(&[secret(), json!({}), json!({}), json!({})]);
+        assert_eq!(
+            app.webhook(&envelope("push", payload)).unwrap()["statusCode"],
+            202
+        );
+        assert_eq!(
+            app.services
+                .calls
+                .borrow()
+                .iter()
+                .any(|(name, _)| name == "AmazonSQS.SendMessage"),
+            accepted
+        );
+    }
+}
+
+#[test]
 fn completed_claim_skips_write_and_fresh_lease_acquires_both_limits_atomically() {
     let app = setup();
     app.services
@@ -222,6 +250,27 @@ fn initial_resolution_reserves_quota_before_installation_token() {
         app.services.calls.borrow().last().unwrap().0,
         "DynamoDB_20120810.TransactWriteItems"
     );
+}
+
+#[test]
+fn initial_resolution_reads_the_default_head_and_persists_its_exact_sha() {
+    let app = setup();
+    let mut initial = job();
+    initial.sha = None;
+    initial.occurrence = Some("event-2".into());
+    app.services.respond(&[
+        json!({}),
+        json!({}),
+        json!({}),
+        json!({"token":"install-token"}),
+        json!([{"sha":SHA}]),
+        json!({}),
+        json!({"Item":{"done":{"BOOL":true}}}),
+    ]);
+    app.process(initial).unwrap();
+    let calls = app.services.calls.borrow();
+    assert_eq!(calls[4].0, "/repos/example/code/commits?per_page=1");
+    assert_eq!(calls[5].1["ExpressionAttributeValues"][":sha"]["S"], SHA);
 }
 
 #[test]
@@ -349,7 +398,8 @@ fn lost_check_create_response_is_idempotent_and_app_scoped() {
 
 #[test]
 fn reconcile_retries_only_latest_failure_per_guid() -> Result<()> {
-    let app = setup();
+    let mut app = setup();
+    app.config.install_limit = "60".into();
     let row = |id, guid, code| json!({"id":id,"guid":guid,"status_code":code,"event":"push","delivered_at":"2025-01-01T00:00:00Z"});
     app.services.respond(&[
         json!({}),
@@ -369,7 +419,8 @@ fn reconcile_retries_only_latest_failure_per_guid() -> Result<()> {
 
 #[test]
 fn reconcile_scans_pages_to_horizon_before_redelivering_and_isolates_failures() {
-    let app = setup();
+    let mut app = setup();
+    app.config.install_limit = "60".into();
     let next = "/app/hook/deliveries?cursor=abc";
     app.services.next_pages.borrow_mut().extend([
         next.to_owned(),

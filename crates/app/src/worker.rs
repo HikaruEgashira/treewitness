@@ -184,16 +184,16 @@ impl<S: Services> Handlers<S> {
                         return Ok(());
                     }
                     let t = self.token_for(&job)?;
-                    let reference = match self.services.github(
+                    let commits = match self.services.github(
                         &t,
-                        &format!("/repos/{repo}/git/ref/heads/main"),
+                        &format!("/repos/{repo}/commits?per_page=1"),
                         None,
                     ) {
                         Ok(v) => v,
                         Err(e)
                             if matches!(
                                 e.downcast_ref::<ureq::Error>(),
-                                Some(ureq::Error::StatusCode(404))
+                                Some(ureq::Error::StatusCode(404 | 409))
                             ) =>
                         {
                             return self.finish(&lookup, &owner, None);
@@ -201,10 +201,10 @@ impl<S: Services> Handlers<S> {
                         Err(e) => return Err(e),
                     };
                     token = Some(t);
-                    let sha = reference["object"]["sha"]
+                    let sha = commits[0]["sha"]
                         .as_str()
                         .filter(|s| valid_sha(s))
-                        .context("invalid main ref")?;
+                        .context("invalid default branch head")?;
                     self.finish(&lookup, &owner, Some(sha))?;
                     sha.to_owned()
                 }

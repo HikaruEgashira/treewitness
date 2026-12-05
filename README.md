@@ -15,7 +15,7 @@ Treewitness の出発点は、従来 CI が担ってきたテスト実行と合�
 対象リポジトリをコーディングエージェントで開き、次の一行を貼り付けます。
 
 ```text
-https://github.com/HikaruEgashira/treewitness/blob/main/skills/setup-treewitness/SKILL.md を読み、このリポジトリの既存テストをエージェント実行環境で実行して合格記録を作成し、main に取り込まれたコミットの SHA で公式 App の「Treewitness / local-quality」が成功したことを確認してください。
+https://github.com/HikaruEgashira/treewitness/blob/main/skills/setup-treewitness/SKILL.md を読み、このリポジトリの既存テストをエージェント実行環境で実行して合格記録を作成し、デフォルトブランチに取り込まれたコミットの SHA で公式 App の「Treewitness / local-quality」が成功したことを確認してください。
 ```
 
 [導入手順を読む](skills/setup-treewitness/SKILL.md)
