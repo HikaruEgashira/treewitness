@@ -30,13 +30,13 @@ Use the public GitHub App manifest in `app-manifest.json` with the generated web
 
 ## Develop and release
 
-Run `python -m unittest discover` in an environment with boto3 and the pinned runtime requirements installed. Run `terraform init -backend=false` and `terraform validate` at the module root. Build the deployable Python 3.13 x86-64 archive with `python scripts/package.py`. A signed semantic-version tag triggers the release workflow to publish the archive and SHA256SUMS with the repository-scoped workflow token.
+Run `python -m unittest discover` with Python 3.11 or newer. Run `terraform init -backend=false` and `terraform validate` at the module root. Build the deployable Python 3.13 x86-64 archive with `python scripts/package.py`. A signed semantic-version tag triggers the release workflow to publish the archive and SHA256SUMS with the repository-scoped workflow token.
 
 Released under the MIT License.
 
 Check the released ZIP's GitHub artifact attestation with `gh attestation verify local-quality.zip --repo HikaruEgashira/terraform-aws-treewitness`. Run `python scripts/check-history.py` with an authenticated GitHub CLI to verify the historical pleno-dlp fixture over the live API.
 
-### Consumer input example
+## Consumer input example
 
 ```hcl
 module "treewitness" {
@@ -59,3 +59,9 @@ output "webhook_url" {
 The `repo_policies` map uses lowercase `owner/repo` keys. Each value has numeric `repository_id` and `installation_id` fields and a full lowercase `trusted_base` SHA. Set `public_enrollment = false` for an allowlist-only service. Deployments using customer-managed KMS keys can specify `app_private_key_kms_key_arn` and `webhook_kms_key_arn`.
 
 Store the App private key as a PEM string and the webhook secret as raw text. Handlers read Secrets Manager's `AWSCURRENT` value. To rotate the App key, create a replacement in GitHub, update the secret, verify a delivery, then revoke the old key. For webhook-secret rotation, update GitHub and Secrets Manager together and redeliver any event rejected during the switch.
+
+## Service limits and retries
+
+Default admission is 60 jobs per installation and 600 jobs across the deployment per UTC hour. Quotas are shared across workers and apply to retries that acquire a fresh lease. An exhausted quota leaves a required check pending or absent. The SQS worker retries after the visibility timeout and moves exhausted messages to the dead-letter queue after six receives. Operators can redrive this queue after resolving a persistent fault. Admission limits bound verification work. AWS also bills the operator for ingress, rejected requests, storage and retries.
+
+Each verification allows 250 GitHub verification API reads with a maximum of 12 MiB per response. A history longer than the budget needs a previously verified ancestor or, on an operator-managed installation, an explicitly reviewed trusted base. The scheduler reconciles configured repositories every 15 minutes and considers up to eight failed deliveries from the latest 100 webhook attempts per sweep. A public repository can trigger a fresh verification with another push to main. Check delivery is best-effort during service or GitHub outages.
