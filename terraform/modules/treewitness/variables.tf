@@ -56,7 +56,7 @@ variable "webhook_kms_key_arn" {
 }
 
 variable "repo_policies" {
-  description = "Immutable repository and installation identities and trusted first-parent baseline, keyed by lowercase owner/repo."
+  description = "Immutable repository and installation identities and trusted first-parent baseline, keyed by case-insensitive owner/repo."
   type = map(object({
     repository_id   = number
     installation_id = number
@@ -64,13 +64,17 @@ variable "repo_policies" {
   }))
   default = {}
   validation {
+    condition     = length(distinct([for name in keys(var.repo_policies) : lower(name)])) == length(var.repo_policies)
+    error_message = "Repository names must be unique after lowercasing."
+  }
+  validation {
     condition = alltrue([for name, policy in var.repo_policies :
-      can(regex("^[a-z0-9-]+/[a-z0-9_.-]+$", name)) &&
+      can(regex("^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$", name)) &&
       can(regex("^[0-9a-f]{40}$", policy.trusted_base)) &&
       policy.repository_id > 0 && floor(policy.repository_id) == policy.repository_id &&
       policy.installation_id > 0 && floor(policy.installation_id) == policy.installation_id
     ]) && length(distinct([for policy in values(var.repo_policies) : policy.repository_id])) == length(var.repo_policies)
-    error_message = "Use lowercase owner/repo, a full lowercase commit SHA, positive integer IDs, and one policy per repository ID."
+    error_message = "Use owner/repo, a full lowercase commit SHA, positive integer IDs, and one policy per repository ID."
   }
 }
 

@@ -25,7 +25,7 @@ description: 公開 GitHub リポジトリに Treewitness を導入し、既存�
    install -m 755 tools/treewitness-aarch64-apple-darwin tools/treewitness
    ```
 
-4. **検査を通してから記録する。** 対象リポジトリの開発手順から必須のテスト・lint・ビルドを特定する。候補コミットの SHA を固定し、そのクリーンな checkout で全項目を実行する。すべて成功した場合だけ、その SHA に対して SDK を実行し、出力を `.github/local-runs/quality` に保存する。例は `tools/treewitness --revision "$tested_sha"`。SDK の役割はダイジェストの計算で、テスト自体は呼び出し側が実行する。検査対象が変わったら再検査する。
+4. **検査を通してから記録する。** 対象リポジトリの開発手順から必須のテスト・lint・ビルドを特定する。候補コミットの SHA を固定し、そのクリーンな checkout で全項目を実行する。すべて成功した場合だけ、その SHA に対して SDK を実行し、出力を `.github/local-runs/quality` に保存する。保存先のディレクトリを作成し、`tools/treewitness --revision "$tested_sha" --output .github/local-runs/quality` を実行する。SDK の役割はダイジェストの計算で、テスト自体は呼び出し側が実行する。検査対象が変わったら再検査する。
 5. **同じ SHA の Check Run を確認する。** 記録を署名付きコミットに含め、対象リポジトリの通常の PR・マージ手順に従う。マージで検査対象のツリーが変わった場合は、最新の候補で手順4を繰り返す。`main` 到達後、その push の SHA を使って確認する。
 
    ```sh

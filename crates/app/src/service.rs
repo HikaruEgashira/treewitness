@@ -20,6 +20,56 @@ pub(crate) struct Rule {
     pub trusted_base: String,
 }
 
+fn parse_policies(input: &str) -> Result<BTreeMap<String, Rule>> {
+    use serde::de::{Deserializer, Error, MapAccess, Visitor};
+
+    struct Policies;
+    impl<'de> Visitor<'de> for Policies {
+        type Value = BTreeMap<String, Rule>;
+
+        fn expecting(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            fmt.write_str("repository policy map")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut rules = BTreeMap::new();
+            while let Some((name, rule)) = map.next_entry::<String, Rule>()? {
+                if !valid_repo(&name) {
+                    return Err(A::Error::custom(format!("invalid repository name {name}")));
+                }
+                if rules.insert(name.to_ascii_lowercase(), rule).is_some() {
+                    return Err(A::Error::custom(format!(
+                        "duplicate repository policy for {name}"
+                    )));
+                }
+            }
+            Ok(rules)
+        }
+    }
+    let mut parser = serde_json::Deserializer::from_str(input);
+    let rules = parser.deserialize_map(Policies)?;
+    parser.end()?;
+    Ok(rules)
+}
+
+#[cfg(test)]
+#[test]
+fn policy_keys_are_case_insensitive_and_unique() {
+    let rule = r#"{"installation_id":1,"repository_id":2,"trusted_base":"base"}"#;
+    let rules = parse_policies(&format!(r#"{{"Example/Repo":{rule}}}"#)).unwrap();
+    assert_eq!(rules["example/repo"].repository_id, 2);
+    for name in ["Example/Repo", "example/repo"] {
+        let input = format!(r#"{{"Example/Repo":{rule},"{name}":{rule}}}"#);
+        assert!(
+            parse_policies(&input)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("duplicate repository policy")
+        );
+    }
+}
+
 pub struct Config {
     pub(crate) policies: BTreeMap<String, Rule>,
     pub(crate) public: bool,
@@ -36,7 +86,7 @@ impl Config {
     pub fn from_env() -> Result<Self> {
         let value = |key| env::var(key).unwrap_or_default();
         Ok(Self {
-            policies: serde_json::from_str(&env::var("REPO_POLICIES")?)?,
+            policies: parse_policies(&env::var("REPO_POLICIES")?)?,
             public: value("PUBLIC_ENROLLMENT") == "true",
             table: value("STATE_TABLE"),
             queue: value("QUEUE_URL"),
@@ -110,6 +160,9 @@ impl Treewitness {
             config,
             services: cloud,
         })
+    }
+    pub fn set_deadline(&mut self, deadline: std::time::Instant) {
+        self.0.services.deadline = Some(deadline);
     }
     pub fn invoke(&self, handler: &str, event: &Value) -> Result<Value> {
         match handler.strip_prefix("app.").unwrap_or(handler) {

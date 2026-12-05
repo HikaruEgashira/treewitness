@@ -1,7 +1,7 @@
 use std::{
     ffi::OsString,
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, ExitCode},
 };
 
@@ -10,12 +10,13 @@ use treewitness_sdk::{Backend, record, verify};
 
 const HELP: &str = "Print the quality record for a tested commit
 
-Usage: treewitness [--repo PATH] [--revision REV]
+Usage: treewitness [--repo PATH] [--revision REV] [--output FILE]
        treewitness check-history
 
 Options:
   --repo PATH     Git repository (default: current directory)
   --revision REV  Tested Git revision (default: HEAD)
+  --output FILE   Atomically replace FILE with the generated record (default: stdout)
   -h, --help      Print this help
   -V, --version   Print the CLI version
 
@@ -56,10 +57,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = lexopt::Parser::from_env();
     let mut repository = PathBuf::from(".");
     let mut revision = OsString::from("HEAD");
+    let mut output: Option<PathBuf> = None;
     while let Some(arg) = args.next()? {
         match arg {
             Long("repo") => repository = args.value()?.into(),
             Long("revision") => revision = args.value()?,
+            Long("output") => output = Some(args.value()?.into()),
             Long("help") | Short('h') => {
                 println!("{HELP}");
                 return Ok(());
@@ -78,9 +81,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             _ => return Err(arg.unexpected().into()),
         }
     }
-    io::stdout()
-        .lock()
-        .write_all(&record(repository, revision)?)?;
+    let receipt = record(repository, revision)?;
+    if let Some(path) = output {
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+        tmp.write_all(&receipt)?;
+        tmp.persist(path)?;
+    } else {
+        io::stdout().lock().write_all(&receipt)?;
+    }
     Ok(())
 }
 

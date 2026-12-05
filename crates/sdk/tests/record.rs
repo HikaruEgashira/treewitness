@@ -29,7 +29,7 @@ fn sdk_and_cli_match_git_object_bytes() {
     git(root, &["init", "-q"]);
     let evidence = root.join(".github/local-runs/quality");
     fs::create_dir_all(evidence.parent().unwrap()).unwrap();
-    fs::write(evidence, "stale").unwrap();
+    fs::write(&evidence, "stale").unwrap();
     fs::create_dir(root.join("mod")).unwrap();
     for name in ["client\nfile", "mod/a", "mod.ext", "has\ttab"] {
         fs::write(root.join(name), b"tested").unwrap();
@@ -85,6 +85,25 @@ fn sdk_and_cli_match_git_object_bytes() {
         String::from_utf8_lossy(&cli.stderr)
     );
     assert_eq!(cli.stdout, expected);
+    let write = |revision: &str| {
+        Command::new(env!("CARGO_BIN_EXE_treewitness"))
+            .current_dir(root)
+            .args([
+                "--output",
+                ".github/local-runs/quality",
+                "--revision",
+                revision,
+            ])
+            .output()
+            .unwrap()
+    };
+    let failed = write("missing-revision");
+    assert!(!failed.status.success());
+    assert_eq!(fs::read(&evidence).unwrap(), b"stale");
+    let updated = write(tree);
+    assert!(updated.status.success());
+    assert!(updated.stdout.is_empty());
+    assert_eq!(fs::read(evidence).unwrap(), expected);
 }
 
 #[test]

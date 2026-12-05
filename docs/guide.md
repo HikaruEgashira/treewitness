@@ -11,7 +11,7 @@ To produce a record, run the repository's quality suite on a clean checkout of t
 ```bash
 set -euo pipefail
 mkdir -p .github/local-runs
-treewitness --revision HEAD > .github/local-runs/quality
+tools/treewitness --revision HEAD --output .github/local-runs/quality
 ```
 
 The format uses the NUL-delimited output of `git ls-tree -rz --full-tree`. Modes, object types, blob or submodule IDs and full path bytes contribute to the digest. Only the record path is excluded. Treewitness reconstructs all tree object IDs to detect lossy API path decoding. A truncated or inconsistent tree fails verification.
@@ -35,13 +35,13 @@ nix develop --command terraform -chdir=examples/self-hosted init -backend=false
 nix develop --command terraform -chdir=examples/self-hosted validate
 ```
 
-On x86-64 Linux, build the static musl client and Lambda archive together. On macOS, pass `aarch64-apple-darwin` or `x86_64-apple-darwin` to build the corresponding client.
+On x86-64 Linux the flake supplies the Rust musl target and C linker. Build the static musl client and Lambda archive together. On macOS, pass `aarch64-apple-darwin` or `x86_64-apple-darwin` to build the corresponding client.
 
 ```sh
 nix develop --command cargo run --locked -p xtask -- distribution x86_64-unknown-linux-musl
 ```
 
-A verified signed tag publishes the native Lambda archive, standalone clients, crate archives and SHA256SUMS in an immutable GitHub release. Verify the archive with `gh attestation verify local-quality.zip --repo HikaruEgashira/treewitness`. Run `treewitness check-history` with an authenticated GitHub CLI to verify the historical pleno-dlp fixture over the live API.
+A verified signed tag publishes the native Lambda archive, standalone clients, crate archives and SHA256SUMS in an immutable GitHub release. Verify the archive with `gh attestation verify local-quality.zip --repo HikaruEgashira/treewitness`. Run `tools/treewitness check-history` with an authenticated GitHub CLI to verify the historical pleno-dlp fixture over the live API.
 
 ## Consumer input example
 
@@ -63,7 +63,7 @@ output "webhook_url" {
 }
 ```
 
-The `repo_policies` map uses lowercase `owner/repo` keys. Each value has numeric `repository_id` and `installation_id` fields and a full lowercase `trusted_base` SHA. Set `public_enrollment = false` for an allowlist-only service. Deployments using customer-managed KMS keys can specify `app_private_key_kms_key_arn` and `webhook_kms_key_arn`.
+The module normalizes `owner/repo` keys to lowercase and rejects entries that differ only by case. Each value has numeric `repository_id` and `installation_id` fields and a full lowercase `trusted_base` SHA. Set `public_enrollment = false` for an allowlist-only service. Deployments using customer-managed KMS keys can specify `app_private_key_kms_key_arn` and `webhook_kms_key_arn`.
 
 Store the App private key as a PEM string and the webhook secret as raw text. Handlers read Secrets Manager's `AWSCURRENT` value. To rotate the App key, create a replacement in GitHub, update the secret, verify a delivery, then revoke the old key. For webhook-secret rotation, update GitHub and Secrets Manager together and redeliver any event rejected during the switch.
 
@@ -79,7 +79,7 @@ Use the [setup instructions](../skills/setup-treewitness/SKILL.md) to install th
 
 ```sh
 mkdir -p .github/local-runs
-treewitness --revision HEAD > .github/local-runs/quality
+tools/treewitness --revision HEAD --output .github/local-runs/quality
 ```
 
 Rust callers can depend on `treewitness-sdk` to generate a record, or on `treewitness-core` to verify a commit with their own authenticated GitHub transport. Both are available from the signed Git tag.

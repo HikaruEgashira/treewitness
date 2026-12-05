@@ -1,4 +1,7 @@
-use std::{borrow::Cow, collections::HashSet};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+};
 
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -169,42 +172,70 @@ impl<S: Services> Handlers<S> {
         let token = self
             .services
             .jwt(&self.config.private_key, &self.config.app_id)?;
-        let deliveries = self
-            .services
-            .github(&token, "/app/hook/deliveries?per_page=100", None)?;
-        let mut seen = HashSet::new();
-        let mut retries = 0;
-        for delivery in deliveries.as_array().context("missing deliveries")? {
-            if !seen.insert(delivery["guid"].as_str().context("missing delivery guid")?) {
-                continue;
-            }
-            let timestamp = OffsetDateTime::parse(
-                delivery["delivered_at"]
+        let mut path = Some("/app/hook/deliveries?per_page=100".to_owned());
+        let mut visited = HashSet::new();
+        let mut successes = HashSet::new();
+        let mut failures = HashMap::new();
+        while let Some(page) = path {
+            ensure!(visited.insert(page.clone()), "repeated delivery cursor");
+            let (deliveries, next) = self.services.delivery_page(&token, &page)?;
+            let mut reached_cutoff = false;
+            for delivery in deliveries.as_array().context("missing deliveries")? {
+                let timestamp = OffsetDateTime::parse(
+                    delivery["delivered_at"]
+                        .as_str()
+                        .context("missing delivery time")?,
+                    &Rfc3339,
+                )?
+                .unix_timestamp();
+                let age = now as i64 - timestamp;
+                if age > 3 * 86400 {
+                    reached_cutoff = true;
+                    continue;
+                }
+                if !matches!(
+                    delivery["event"].as_str(),
+                    Some("push" | "installation" | "installation_repositories")
+                ) {
+                    continue;
+                }
+                let guid = delivery["guid"]
                     .as_str()
-                    .context("missing delivery time")?,
-                &Rfc3339,
-            )?
-            .unix_timestamp();
-            let age = now as i64 - timestamp;
-            let code = delivery["status_code"].as_u64().unwrap_or_default();
-            if matches!(
-                delivery["event"].as_str(),
-                Some("push" | "installation" | "installation_repositories")
-            ) && !(200..300).contains(&code)
-                && (120..=3 * 86400).contains(&age)
-            {
-                let id = delivery["id"].as_u64().context("missing delivery id")?;
-                self.services.github(
-                    &token,
-                    &format!("/app/hook/deliveries/{id}/attempts"),
-                    Some(&Value::Null),
-                )?;
-                retries += 1;
-                if retries == 8 {
-                    break;
+                    .context("missing delivery guid")?
+                    .to_owned();
+                if (200..300).contains(&delivery["status_code"].as_u64().unwrap_or_default()) {
+                    successes.insert(guid);
+                } else {
+                    let id = delivery["id"].as_u64().context("missing delivery id")?;
+                    let latest = failures.entry(guid).or_insert((timestamp, id));
+                    *latest = (*latest).max((timestamp, id));
                 }
             }
+            path = if reached_cutoff { None } else { next };
         }
+        let mut candidates: Vec<_> = failures
+            .into_iter()
+            .filter(|(guid, (timestamp, _))| {
+                !successes.contains(guid) && now as i64 - timestamp >= 120
+            })
+            .map(|(_, attempt)| attempt)
+            .collect();
+        candidates.sort_unstable_by(|a, b| b.cmp(a));
+        let mut errors = Vec::new();
+        for (_, id) in candidates.into_iter().take(8) {
+            if let Err(error) = self.services.github(
+                &token,
+                &format!("/app/hook/deliveries/{id}/attempts"),
+                Some(&Value::Null),
+            ) {
+                errors.push(format!("{id}: {error}"));
+            }
+        }
+        ensure!(
+            errors.is_empty(),
+            "redelivery request failures: {}",
+            errors.join(", ")
+        );
         Ok(())
     }
 }

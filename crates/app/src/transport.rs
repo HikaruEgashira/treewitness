@@ -1,7 +1,7 @@
 use std::{
     env,
     io::{BufRead, BufReader},
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -23,6 +23,9 @@ const MAX_RESPONSE: u64 = 12 * 1024 * 1024;
 pub(crate) trait Services {
     fn aws(&self, service: &str, target: &str, body: Value) -> Result<Value>;
     fn github(&self, token: &str, path: &str, post: Option<&Value>) -> Result<Value>;
+    fn delivery_page(&self, token: &str, path: &str) -> Result<(Value, Option<String>)> {
+        Ok((self.github(token, path, None)?, None))
+    }
     fn now(&self) -> u64 {
         crate::service::now()
     }
@@ -68,6 +71,7 @@ pub struct Cloud {
     agent: Agent,
     region: String,
     suffix: &'static str,
+    pub(crate) deadline: Option<Instant>,
 }
 
 impl Cloud {
@@ -93,6 +97,7 @@ impl Cloud {
             agent,
             region,
             suffix,
+            deadline: None,
         })
     }
 }
@@ -115,6 +120,52 @@ fn read_json(mut response: ureq::http::Response<ureq::Body>) -> Result<Value> {
     Ok(serde_json::from_reader(reader)?)
 }
 
+// AWS only retries operations whose outcomes can be safely repeated.
+fn aws_request(
+    target: &str,
+    deadline: Option<Instant>,
+    mut send: impl FnMut(Duration) -> Result<Value>,
+) -> Result<Value> {
+    let now = Instant::now();
+    let limit = now + Duration::from_secs(12);
+    let limit = deadline.unwrap_or(limit).min(limit);
+    let can_retry = matches!(
+        target,
+        "secretsmanager.GetSecretValue" | "DynamoDB_20120810.GetItem"
+    );
+    for attempt in 0..3 {
+        let remaining = limit.saturating_duration_since(Instant::now());
+        ensure!(!remaining.is_zero(), "AWS request deadline reached");
+        match send(remaining) {
+            Err(error) if can_retry && attempt < 2 && transient_aws_error(&error) => {
+                let delay = Duration::from_millis(50 << attempt);
+                if limit.saturating_duration_since(Instant::now()) <= delay {
+                    return Err(error);
+                }
+                std::thread::sleep(delay);
+            }
+            result => return result,
+        }
+    }
+    unreachable!()
+}
+
+fn transient_aws_error(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<ureq::Error>(),
+        Some(
+            ureq::Error::StatusCode(408 | 429 | 500 | 502 | 503 | 504)
+                | ureq::Error::ConnectionFailed
+                | ureq::Error::HostNotFound
+                | ureq::Error::Timeout(_)
+                | ureq::Error::Io(_)
+        )
+    ) || error.downcast_ref::<std::io::Error>().is_some()
+        || error
+            .downcast_ref::<serde_json::Error>()
+            .is_some_and(|e| e.is_io() || e.is_eof())
+}
+
 impl Services for Cloud {
     fn aws(&self, service: &str, target: &str, body: Value) -> Result<Value> {
         let url = format!("https://{service}.{}.{}/", self.region, self.suffix);
@@ -125,41 +176,110 @@ impl Services for Cloud {
         };
         let bytes = serde_json::to_vec(&body)?;
         let identity = Credentials::new(
-            env::var("AWS_ACCESS_KEY_ID")?,
-            env::var("AWS_SECRET_ACCESS_KEY")?,
+            env::var("AWS_ACCESS_KEY_ID").context("missing AWS_ACCESS_KEY_ID")?,
+            env::var("AWS_SECRET_ACCESS_KEY").context("missing AWS_SECRET_ACCESS_KEY")?,
             env::var("AWS_SESSION_TOKEN").ok(),
             None,
             "Lambda execution role",
         )
         .into();
-        let params = v4::SigningParams::builder()
-            .identity(&identity)
-            .region(&self.region)
-            .name(service)
-            .time(SystemTime::now())
-            .settings(SigningSettings::default())
-            .build()?
-            .into();
-        let headers = [("content-type", content_type), ("x-amz-target", target)];
-        let request = SignableRequest::new(
-            "POST",
-            url.as_str(),
-            headers.into_iter(),
-            SignableBody::Bytes(&bytes),
-        )?;
-        let (instructions, _) = sign(request, &params)?.into_parts();
-        let mut request = self
-            .agent
-            .post(&url)
-            .header("content-type", content_type)
-            .header("x-amz-target", target);
-        for (key, value) in instructions.headers() {
-            request = request.header(key, value);
-        }
-        read_json(request.send(&bytes)?)
+        aws_request(target, self.deadline, |timeout| {
+            let params = v4::SigningParams::builder()
+                .identity(&identity)
+                .region(&self.region)
+                .name(service)
+                .time(SystemTime::now())
+                .settings(SigningSettings::default())
+                .build()?
+                .into();
+            let headers = [("content-type", content_type), ("x-amz-target", target)];
+            let request = SignableRequest::new(
+                "POST",
+                url.as_str(),
+                headers.into_iter(),
+                SignableBody::Bytes(&bytes),
+            )?;
+            let (instructions, _) = sign(request, &params)?.into_parts();
+            let mut request = self
+                .agent
+                .post(&url)
+                .config()
+                .timeout_global(Some(timeout))
+                .http_status_as_error(false)
+                .build()
+                .header("content-type", content_type)
+                .header("x-amz-target", target);
+            for (key, value) in instructions.headers() {
+                request = request.header(key, value);
+            }
+            let response = request.send(&bytes)?;
+            if response.status().as_u16() == 400 {
+                let mut response = response;
+                let body: Value = serde_json::from_reader(
+                    response.body_mut().with_config().limit(64 * 1024).reader(),
+                )
+                .unwrap_or(Value::Null);
+                let kind = body["__type"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .rsplit('#')
+                    .next()
+                    .unwrap_or_default();
+                let status = if matches!(
+                    kind,
+                    "Throttling"
+                        | "ThrottlingException"
+                        | "ProvisionedThroughputExceededException"
+                        | "RequestLimitExceeded"
+                ) {
+                    429
+                } else {
+                    400
+                };
+                return Err(ureq::Error::StatusCode(status).into());
+            }
+            if !response.status().is_success() {
+                return Err(ureq::Error::StatusCode(response.status().as_u16()).into());
+            }
+            read_json(response)
+        })
     }
 
     fn github(&self, token: &str, path: &str, post: Option<&Value>) -> Result<Value> {
+        read_json(self.github_response(token, path, post)?)
+    }
+
+    fn delivery_page(&self, token: &str, path: &str) -> Result<(Value, Option<String>)> {
+        let response = self.github_response(token, path, None)?;
+        let mut next = None;
+        for link in response.headers().get_all("link") {
+            for part in link.to_str()?.split(',') {
+                let mut fields = part.split(';').map(str::trim);
+                let url = fields.next().unwrap_or_default();
+                if fields.any(|field| field == "rel=\"next\"") {
+                    let path = url
+                        .strip_prefix("<https://api.github.com")
+                        .and_then(|u| u.strip_suffix('>'))
+                        .filter(|p| p.starts_with("/app/hook/deliveries?"))
+                        .context("invalid next delivery page")?;
+                    ensure!(
+                        next.replace(path.to_owned()).is_none(),
+                        "duplicate next delivery page"
+                    );
+                }
+            }
+        }
+        Ok((read_json(response)?, next))
+    }
+}
+
+impl Cloud {
+    fn github_response(
+        &self,
+        token: &str,
+        path: &str,
+        post: Option<&Value>,
+    ) -> Result<ureq::http::Response<ureq::Body>> {
         ensure!(
             ["/repos/", "/repositories/", "/app/"]
                 .iter()
@@ -194,6 +314,49 @@ impl Services for Cloud {
             }
             request.call()?
         };
-        read_json(response)
+        Ok(response)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transient_aws_reads_retry_within_deadline() {
+        for (target, status, expected) in [
+            ("secretsmanager.GetSecretValue", 503, 2),
+            ("DynamoDB_20120810.GetItem", 429, 2),
+            ("DynamoDB_20120810.GetItem", 403, 1),
+            ("AmazonSQS.SendMessage", 503, 1),
+        ] {
+            let mut calls = 0;
+            let result = aws_request(
+                target,
+                Some(Instant::now() + Duration::from_secs(2)),
+                |timeout| {
+                    assert!(timeout <= Duration::from_secs(2));
+                    calls += 1;
+                    if calls == 1 {
+                        Err(ureq::Error::StatusCode(status).into())
+                    } else {
+                        Ok(Value::Null)
+                    }
+                },
+            );
+            assert_eq!(calls, expected);
+            assert_eq!(result.is_ok(), expected == 2);
+        }
+        let mut calls = 0;
+        let result = aws_request(
+            "secretsmanager.GetSecretValue",
+            Some(Instant::now() + Duration::from_millis(20)),
+            |_| {
+                calls += 1;
+                Err(ureq::Error::StatusCode(503).into())
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(calls, 1);
     }
 }

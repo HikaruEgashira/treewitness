@@ -17,6 +17,7 @@ const NOW: u64 = 1735693200;
 struct Mock {
     calls: RefCell<Vec<(String, Value)>>,
     replies: RefCell<VecDeque<Result<Value>>>,
+    next_pages: RefCell<VecDeque<String>>,
 }
 
 impl Mock {
@@ -50,6 +51,12 @@ impl Services for Mock {
             }
         );
         self.record(path, post.cloned().unwrap_or_default())
+    }
+    fn delivery_page(&self, token: &str, path: &str) -> Result<(Value, Option<String>)> {
+        Ok((
+            self.github(token, path, None)?,
+            self.next_pages.borrow_mut().pop_front(),
+        ))
     }
     fn jwt(&self, _: &str, _: &str) -> Result<String> {
         Ok("app-jwt".into())
@@ -361,10 +368,54 @@ fn reconcile_retries_only_latest_failure_per_guid() -> Result<()> {
 }
 
 #[test]
+fn reconcile_scans_pages_to_horizon_before_redelivering_and_isolates_failures() {
+    let app = setup();
+    let next = "/app/hook/deliveries?cursor=abc";
+    app.services.next_pages.borrow_mut().extend([
+        next.to_owned(),
+        "/app/hook/deliveries?cursor=old".to_owned(),
+    ]);
+    let row = |id, guid, code, date| json!({"id":id,"guid":guid,"status_code":code,"event":"push","delivered_at": date});
+    let recent = "2025-01-01T00:00:00Z";
+    let mut first = vec![row(100, "already-delivered".into(), 500, recent)];
+    first.extend((1..=10).map(|id| row(id, format!("retry-{id}"), 500, recent)));
+    app.services.respond(&[
+        json!({}),
+        json!(first),
+        json!([
+            row(98, "already-delivered".into(), 200, recent),
+            row(9, "retry-10".into(), 500, recent),
+            row(1, "expired".into(), 500, "2024-12-25T00:00:00Z")
+        ]),
+    ]);
+    app.services
+        .replies
+        .borrow_mut()
+        .push_back(Err(anyhow::anyhow!("delivery unavailable")));
+    app.services.respond(&vec![Value::Null; 7]);
+    let error = app.reconcile().unwrap_err();
+    assert!(error.to_string().contains("10: delivery unavailable"));
+    let calls = app.services.calls.borrow();
+    assert_eq!(calls[2].0, next);
+    let attempts: Vec<_> = calls[3..].iter().map(|(path, _)| path.clone()).collect();
+    assert_eq!(
+        attempts,
+        (3..=10)
+            .rev()
+            .map(|id| format!("/app/hook/deliveries/{id}/attempts"))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn app_jwt_signs_short_lived_rs256_claims_with_current_secret() -> Result<()> {
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use rand_chacha::{ChaCha20Rng, rand_core::SeedableRng};
     use ring::signature::{RSA_PKCS1_2048_8192_SHA256, RsaKeyPair, UnparsedPublicKey};
-    use std::process::{Command, Stdio};
+    use rsa::{
+        RsaPrivateKey,
+        pkcs8::{EncodePrivateKey, LineEnding},
+    };
 
     const TEST_KEY_ID: &str = "ephemeral-test-key-id";
     struct KeyService(String);
@@ -386,19 +437,9 @@ fn app_jwt_signs_short_lived_rs256_claims_with_current_secret() -> Result<()> {
         }
     }
 
-    // Keep the throwaway key in memory and out of release sources and artifacts.
-    let key = Command::new("openssl")
-        .args([
-            "genpkey",
-            "-algorithm",
-            "RSA",
-            "-pkeyopt",
-            "rsa_keygen_bits:2048",
-        ])
-        .stderr(Stdio::null())
-        .output()?;
-    assert!(key.status.success());
-    let key = KeyService(String::from_utf8(key.stdout)?);
+    let mut rng = ChaCha20Rng::from_seed([0; 32]);
+    let key = RsaPrivateKey::new(&mut rng, 2048)?.to_pkcs8_pem(LineEnding::LF)?;
+    let key = KeyService(key.to_string());
     let jwt = key.jwt(TEST_KEY_ID, "7")?;
     let (message, signature) = jwt.rsplit_once('.').unwrap();
     let (header, claims) = message.split_once('.').unwrap();

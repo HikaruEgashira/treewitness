@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use std::{
     process::{Child, Command, Stdio},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tiny_http::{Header, Response, Server};
 
@@ -41,6 +41,17 @@ fn invoke(handler: &str, event: Value, expected_path: &str) -> Value {
     assert_eq!(next.url(), "/2018-06-01/runtime/invocation/next");
     next.respond(
         Response::from_string(event.to_string())
+            .with_header(
+                Header::from_bytes(
+                    "Lambda-Runtime-Deadline-Ms",
+                    ((SystemTime::now() + Duration::from_secs(30))
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap()
+                        .as_millis())
+                    .to_string(),
+                )
+                .unwrap(),
+            )
             .with_header(Header::from_bytes("Lambda-Runtime-Aws-Request-Id", "case-1").unwrap()),
     )
     .unwrap();
@@ -77,5 +88,5 @@ fn scheduled_reconciliation_reports_retryable_failure_when_role_is_missing() {
     let event = json!({"source":"aws.events","detail-type":"Scheduled Event","detail":{}});
     let result = invoke("app.reconcile", event, "error");
     assert_eq!(result["errorType"], "TreewitnessError");
-    assert_ne!(result["errorMessage"], "unknown Lambda handler");
+    assert_eq!(result["errorMessage"], "missing AWS_ACCESS_KEY_ID");
 }

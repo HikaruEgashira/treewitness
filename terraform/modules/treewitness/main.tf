@@ -16,7 +16,7 @@ locals {
   }
   common_env = {
     PUBLIC_ENROLLMENT = tostring(var.public_enrollment)
-    REPO_POLICIES     = jsonencode(var.repo_policies)
+    REPO_POLICIES     = jsonencode({ for name, policy in var.repo_policies : lower(name) => policy })
   }
   function_env = {
     worker = local.worker_env
