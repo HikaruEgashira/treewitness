@@ -413,7 +413,7 @@ fn app_jwt_signs_short_lived_rs256_claims_with_current_secret() -> Result<()> {
     use chacha20::{ChaCha20Rng, rand_core::SeedableRng};
     use ring::signature::{RSA_PKCS1_2048_8192_SHA256, RsaKeyPair, UnparsedPublicKey};
     use rsa::{
-        RsaPrivateKey,
+        PrivateKey,
         pkcs8::{EncodePrivateKey, LineEnding},
     };
 
@@ -438,7 +438,7 @@ fn app_jwt_signs_short_lived_rs256_claims_with_current_secret() -> Result<()> {
     }
 
     let mut rng = ChaCha20Rng::from_seed([0; 32]);
-    let key = RsaPrivateKey::new(&mut rng, 2048)?.to_pkcs8_pem(LineEnding::LF)?;
+    let key = PrivateKey::new(&mut rng, 2048)?.to_pkcs8_pem(LineEnding::LF)?;
     let key = KeyService(key.to_string());
     let jwt = key.jwt(TEST_KEY_ID, "7")?;
     let (message, signature) = jwt.rsplit_once('.').unwrap();
