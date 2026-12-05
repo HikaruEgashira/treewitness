@@ -35,3 +35,27 @@ Run `python -m unittest discover` in an environment with boto3 and the pinned ru
 Released under the MIT License.
 
 Check the released ZIP's GitHub artifact attestation with `gh attestation verify local-quality.zip --repo HikaruEgashira/terraform-aws-treewitness`. Run `python scripts/check-history.py` with an authenticated GitHub CLI to verify the historical pleno-dlp fixture over the live API.
+
+### Consumer input example
+
+```hcl
+module "treewitness" {
+  source                     = "git::https://github.com/HikaruEgashira/terraform-aws-treewitness.git?ref=v0.1.0"
+  app_id                     = var.app_id
+  app_private_key_secret_arn = var.app_private_key_secret_arn
+  webhook_secret_arn         = var.webhook_secret_arn
+  permissions_boundary       = var.permissions_boundary
+  package_file               = "${path.root}/downloads/local-quality.zip"
+  package_sha256             = var.reviewed_release_sha256_base64
+  public_enrollment          = true
+  repo_policies              = var.protected_repo_policies
+}
+
+output "webhook_url" {
+  value = module.treewitness.webhook_url
+}
+```
+
+The `repo_policies` map uses lowercase `owner/repo` keys. Each value has numeric `repository_id` and `installation_id` fields and a full lowercase `trusted_base` SHA. Set `public_enrollment = false` for an allowlist-only service. Deployments using customer-managed KMS keys can specify `app_private_key_kms_key_arn` and `webhook_kms_key_arn`.
+
+Store the App private key as a PEM string and the webhook secret as raw text. Handlers read Secrets Manager's `AWSCURRENT` value. To rotate the App key, create a replacement in GitHub, update the secret, verify a delivery, then revoke the old key. For webhook-secret rotation, update GitHub and Secrets Manager together and redeliver any event rejected during the switch.

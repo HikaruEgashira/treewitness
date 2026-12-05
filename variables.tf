@@ -20,23 +20,39 @@ variable "app_id" {
 variable "app_private_key_secret_arn" {
   type        = string
   description = "Full ARN of the Secrets Manager secret containing the GitHub App private key."
+  validation {
+    condition     = can(regex("^arn:aws[a-z0-9-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[a-zA-Z0-9/_+=.@-]+-[a-zA-Z0-9]{6}$", var.app_private_key_secret_arn))
+    error_message = "Specify a full resource ARN with an exact resource identifier."
+  }
 }
 
 variable "webhook_secret_arn" {
   type        = string
   description = "Full ARN of the Secrets Manager webhook signing secret."
+  validation {
+    condition     = can(regex("^arn:aws[a-z0-9-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[a-zA-Z0-9/_+=.@-]+-[a-zA-Z0-9]{6}$", var.webhook_secret_arn))
+    error_message = "Specify a full resource ARN with an exact resource identifier."
+  }
 }
 
 variable "app_private_key_kms_key_arn" {
   type        = string
   default     = null
   description = "Customer-managed KMS key ARN for the App key secret, if applicable."
+  validation {
+    condition     = var.app_private_key_kms_key_arn == null || can(regex("^arn:aws[a-z0-9-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-zA-Z0-9-]+$", var.app_private_key_kms_key_arn))
+    error_message = "Specify a full resource ARN with an exact resource identifier."
+  }
 }
 
 variable "webhook_kms_key_arn" {
   type        = string
   default     = null
   description = "Customer-managed KMS key ARN for the webhook secret, if applicable."
+  validation {
+    condition     = var.webhook_kms_key_arn == null || can(regex("^arn:aws[a-z0-9-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-zA-Z0-9-]+$", var.webhook_kms_key_arn))
+    error_message = "Specify a full resource ARN with an exact resource identifier."
+  }
 }
 
 variable "repo_policies" {
