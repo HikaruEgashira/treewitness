@@ -40,7 +40,7 @@ Check the released ZIP's GitHub artifact attestation with `gh attestation verify
 
 ```hcl
 module "treewitness" {
-  source                     = "git::https://github.com/HikaruEgashira/treewitness.git?ref=v0.2.0"
+  source                     = "git::https://github.com/HikaruEgashira/treewitness.git?ref=v0.2.1"
   app_id                     = var.app_id
   app_private_key_secret_arn = var.app_private_key_secret_arn
   webhook_secret_arn         = var.webhook_secret_arn
@@ -75,7 +75,7 @@ directory, verify and install them in a Python 3.11+ virtual environment.
 
 ```sh
 sha256sum -c SHA256SUMS
-python -m pip install --no-index --find-links=. treewitness-sdk==0.2.0
+python -m pip install --no-index --find-links=. treewitness-sdk==0.2.1
 ```
 
 After the client repository's quality suite passes on the tested commit, run

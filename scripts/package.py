@@ -38,8 +38,8 @@ for project in (ROOT, ROOT / "sdk"):
     subprocess.run([sys.executable, "-m", "pip", "wheel", "--no-deps",
                     "--wheel-dir", str(DIST), str(project)], check=True)
 assets = [archive, *(DIST / name for name in
-                     ("treewitness_core-0.2.0-py3-none-any.whl",
-                      "treewitness_sdk-0.2.0-py3-none-any.whl"))]
+                     ("treewitness_core-0.2.1-py3-none-any.whl",
+                      "treewitness_sdk-0.2.1-py3-none-any.whl"))]
 (DIST / "SHA256SUMS").write_text("".join(
     f"{hashlib.sha256(asset.read_bytes()).hexdigest()}  {asset.name}\n" for asset in assets
 ))

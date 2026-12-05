@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "treewitness-sdk"
-version = "0.2.0"
+version = "0.2.1"
 description = "Record and verify quality-v1 evidence from client repositories"
 requires-python = ">=3.11"
-dependencies = ["treewitness-core==0.2.0"]
+dependencies = ["treewitness-core==0.2.1"]
 
 [tool.setuptools]
 py-modules = ["treewitness_sdk"]
