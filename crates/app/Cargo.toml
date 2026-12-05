@@ -21,7 +21,7 @@ ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 time = { version = "0.3", features = ["parsing"] }
-treewitness-core = { path = "../core", version = "0.3.0" }
+treewitness-core = { path = "../core", version = "0.4.0" }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 uuid = { version = "1", features = ["v4"] }
 

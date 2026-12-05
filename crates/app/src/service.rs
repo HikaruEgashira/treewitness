@@ -86,7 +86,12 @@ impl Config {
     pub fn from_env() -> Result<Self> {
         let value = |key| env::var(key).unwrap_or_default();
         Ok(Self {
-            policies: parse_policies(&env::var("REPO_POLICIES")?)?,
+            policies: parse_policies(&match env::var_os("REPO_POLICIES_FILE") {
+                Some(path) => {
+                    std::fs::read_to_string(path).context("read repository policy file")?
+                }
+                None => env::var("REPO_POLICIES")?,
+            })?,
             public: value("PUBLIC_ENROLLMENT") == "true",
             table: value("STATE_TABLE"),
             queue: value("QUEUE_URL"),
