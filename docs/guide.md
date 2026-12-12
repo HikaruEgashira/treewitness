@@ -28,7 +28,7 @@ jobs:
 
 The SHA defaults to `github.sha` (a synthetic merge commit on many PR events). Only the highest-ID `Treewitness` run from App 6070083 for this repository and SHA can pass. Missing or pending results wait up to 120 seconds; API errors and completed non-success results fail the job.
 
-For migration set `emit_legacy_check = true` before upgrading the worker. Confirm both `Treewitness / local-quality` and `Treewitness` on a fresh push, switch required checks to the new name and App, then restore the default `false`.
+Set `legacy_check_repositories = ["Example/code"]` to publish both `Treewitness` and `Treewitness / local-quality` only for listed repositories. Names match the entire owner/repository pair without regard to case. The default set is empty. `emit_legacy_check = true` overrides the list and enables both names everywhere. Confirm both checks on a fresh push, migrate workflows and required checks to the new name and App, then remove the repository from the set.
 
 ## Use in a repository
 
@@ -144,4 +144,4 @@ These are medians of 31 fresh processes per client and fixture on an Apple M5 Ul
 | pleno-dlp at 66f6f5f, 2,184 leaves | 26.135 → 9.074 | 24.298 → 8.138 | 22.891 → 10.016 |
 | Synthetic tree, 100,000 leaves | 58.892 → 25.793 | 58.461 → 27.072 | 65.375 → 10.938 |
 
-For larger installations, set the Terraform module input `policy_layer = true`. Terraform packages the operator's repository policies in a private Lambda layer and mounts the same immutable layer version in all three functions. The runtime reads it at startup without a network request. The deployment role needs permission to publish, read and delete versions of the module's `<name>-policies` layer.
+For larger installations, set the Terraform module input `policy_layer = true`. Terraform packages the operator's repository policies and legacy check repository list in separate files in a private Lambda layer. All three functions mount the same immutable version. The worker reads the list at startup without a network request. Inline deployments check the serialized worker environment against a conservative size budget before applying. The deployment role needs permission to publish, read and delete versions of the module's `<name>-policies` layer.

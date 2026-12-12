@@ -7,14 +7,15 @@ locals {
     worker    = { timeout = 300, concurrency = 2, memory = 512 }
     reconcile = { timeout = 120, concurrency = 1, memory = 256 }
   }
-  worker_env = {
+  legacy_repositories = join(",", sort(tolist(var.legacy_check_repositories)))
+  worker_env = merge({
     EMIT_LEGACY_CHECK         = tostring(var.emit_legacy_check)
     APP_ID                    = var.app_id
     PRIVATE_KEY_SECRET_ARN    = var.app_private_key_secret_arn
     STATE_TABLE               = aws_dynamodb_table.state.name
     INSTALLATION_HOURLY_LIMIT = tostring(var.installation_hourly_limit)
     GLOBAL_HOURLY_LIMIT       = tostring(var.global_hourly_limit)
-  }
+  }, var.policy_layer ? { LEGACY_CHECK_REPOSITORIES_FILE = "/opt/treewitness/legacy-repositories" } : { LEGACY_CHECK_REPOSITORIES = local.legacy_repositories })
   policy_json = jsonencode({ for name, policy in var.repo_policies : lower(name) => policy })
   common_env = merge(
     { PUBLIC_ENROLLMENT = tostring(var.public_enrollment) },
@@ -147,11 +148,17 @@ resource "aws_iam_role_policy" "function" {
 }
 
 data "archive_file" "policies" {
-  count                   = var.policy_layer ? 1 : 0
-  type                    = "zip"
-  output_path             = "${path.root}/.terraform/treewitness-${var.name}-${sha256(local.policy_json)}.zip"
-  source_content          = local.policy_json
-  source_content_filename = "treewitness/policies.json"
+  count       = var.policy_layer ? 1 : 0
+  type        = "zip"
+  output_path = "${path.root}/.terraform/treewitness-${var.name}-${sha256(jsonencode([local.policy_json, local.legacy_repositories]))}.zip"
+  source {
+    content  = local.policy_json
+    filename = "treewitness/policies.json"
+  }
+  source {
+    content  = "${local.legacy_repositories}\n"
+    filename = "treewitness/legacy-repositories"
+  }
 }
 
 resource "aws_lambda_layer_version" "policies" {
@@ -188,6 +195,10 @@ resource "aws_lambda_function" "worker" {
   }
 
   lifecycle {
+    precondition {
+      condition     = var.policy_layer || length(base64encode(jsonencode(merge(local.common_env, local.worker_env)))) <= 5460
+      error_message = "Worker environment exceeds the inline budget. Set policy_layer = true."
+    }
     precondition {
       condition     = filebase64sha256(var.package_file) == var.package_sha256
       error_message = "Package bytes do not match the pinned release checksum."
