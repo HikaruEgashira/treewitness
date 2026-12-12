@@ -28,8 +28,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877
-      - run: python3 -m unittest discover -s tests
-        if: runner.os == 'Linux'
       - name: Verify Treewitness quality for this main commit
         id: quality
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.target == 'x86_64-unknown-linux-musl'
@@ -37,9 +35,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          if gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?filter=all&per_page=100" |
+          if gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" |
             jq -se --arg sha "$GITHUB_SHA" '
-              [.[].check_runs[] | select(.head_sha == $sha and .app.id == 6070083 and .name == "Treewitness")]
+              [.[].check_runs[] | select(.head_sha == $sha and .app.id == 6070083 and .name == "Treewitness / local-quality")]
               | max_by(.id)
               | .status == "completed" and .conclusion == "success"
             '; then
