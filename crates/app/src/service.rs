@@ -141,6 +141,10 @@ pub(crate) fn valid_repo(repo: &str) -> bool {
         .is_some_and(|(owner, name)| valid(owner) && valid(name))
 }
 
+fn legacy_default_branch() -> bool {
+    true
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub(crate) struct Job {
     pub repo: String,
@@ -148,6 +152,8 @@ pub(crate) struct Job {
     pub install: u64,
     pub private: bool,
     pub sha: Option<String>,
+    #[serde(default = "legacy_default_branch")]
+    pub default_branch: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub occurrence: Option<String>,
 }

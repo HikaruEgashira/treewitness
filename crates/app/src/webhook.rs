@@ -48,15 +48,15 @@ impl<S: Services> Handlers<S> {
         let Some(install) = event["installation"]["id"].as_u64().filter(|i| *i > 0) else {
             return Ok(vec![]);
         };
-        let (repositories, sha) = match (kind, event["action"].as_str()) {
+        let (repositories, sha, default_branch) = match (kind, event["action"].as_str()) {
             ("push", _) => {
                 let sha = event["after"].as_str().unwrap_or_default();
                 let branch = event["ref"]
                     .as_str()
                     .and_then(|r| r.strip_prefix("refs/heads/"));
                 let default_branch = event["repository"]["default_branch"].as_str();
-                if branch.is_none()
-                    || branch != default_branch
+                if branch.is_none_or(str::is_empty)
+                    || default_branch.is_none_or(str::is_empty)
                     || event["deleted"].as_bool().unwrap_or(false)
                     || !valid_sha(sha)
                     || sha.bytes().all(|b| b == b'0')
@@ -66,6 +66,7 @@ impl<S: Services> Handlers<S> {
                 (
                     std::slice::from_ref(event.get("repository").context("missing repository")?),
                     Some(sha),
+                    branch == default_branch,
                 )
             }
             ("installation", Some("created")) | ("installation_repositories", Some("added")) => {
@@ -78,6 +79,7 @@ impl<S: Services> Handlers<S> {
                         None => &[],
                     },
                     None,
+                    true,
                 )
             }
             _ => return Ok(vec![]),
@@ -104,6 +106,7 @@ impl<S: Services> Handlers<S> {
                     install,
                     private,
                     sha: sha.map(str::to_owned),
+                    default_branch,
                     occurrence: sha.is_none().then(|| occurrence.to_owned()),
                 });
             }
@@ -211,6 +214,7 @@ impl<S: Services> Handlers<S> {
                     repo_id: rule.repository_id,
                     private: true,
                     sha: None,
+                    default_branch: true,
                     occurrence: Some(occurrence.clone()),
                 })?;
             }
