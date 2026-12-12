@@ -430,7 +430,7 @@ fn dual_retry_creates_only_missing_legacy_run() {
         json!({"check_runs":[],"total_count":0}),
         json!({}),
     ]);
-    app.check("token", "example/code", SHA, "key", "success", "ok")
+    app.check("install-token", "example/code", SHA, "key", "success", "ok")
         .unwrap();
     let calls = app.services.calls.borrow();
     assert_eq!(calls.len(), 3);
