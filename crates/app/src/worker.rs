@@ -121,37 +121,48 @@ impl<S: Services> Handlers<S> {
         conclusion: &str,
         summary: &str,
     ) -> Result<()> {
-        let path = format!(
-            "/repos/{repo}/commits/{sha}/check-runs?check_name=Treewitness%20%2F%20local-quality&filter=all&per_page=100"
-        );
-        let existing = self.services.github(token, &path, None)?;
-        let runs = existing["check_runs"]
-            .as_array()
-            .context("missing check runs")?;
-        let app_id: u64 = self.config.app_id.parse()?;
-        if runs.iter().any(|r| {
-            r["app"]["id"] == app_id
-                && r["external_id"] == key
-                && r["head_sha"] == sha
-                && r["conclusion"] == conclusion
-        }) {
-            return Ok(());
+        let names = [
+            (CHECK, CHECK),
+            (
+                "Treewitness / local-quality",
+                "Treewitness%20%2F%20local-quality",
+            ),
+        ];
+        for &(name, query) in &names[..1 + usize::from(self.config.emit_legacy_check)] {
+            let path = format!(
+                "/repos/{repo}/commits/{sha}/check-runs?check_name={query}&filter=all&per_page=100"
+            );
+            let existing = self.services.github(token, &path, None)?;
+            let runs = existing["check_runs"]
+                .as_array()
+                .context("missing check runs")?;
+            let app_id: u64 = self.config.app_id.parse()?;
+            if runs.iter().any(|r| {
+                r["name"] == name
+                    && r["status"] == "completed"
+                    && r["app"]["id"] == app_id
+                    && r["external_id"] == key
+                    && r["head_sha"] == sha
+                    && r["conclusion"] == conclusion
+            }) {
+                continue;
+            }
+            ensure!(
+                existing["total_count"]
+                    .as_u64()
+                    .context("missing check run count")?
+                    <= runs.len() as u64,
+                "check history exceeds pagination budget"
+            );
+            self.services.github(
+                token,
+                &format!("/repos/{repo}/check-runs"),
+                Some(&json!({
+                    "name":name, "head_sha":sha, "external_id":key, "status":"completed",
+                    "conclusion":conclusion, "output":{"title":name,"summary":summary}
+                })),
+            )?;
         }
-        ensure!(
-            existing["total_count"]
-                .as_u64()
-                .context("missing check run count")?
-                <= runs.len() as u64,
-            "check history exceeds pagination budget"
-        );
-        self.services.github(
-            token,
-            &format!("/repos/{repo}/check-runs"),
-            Some(&json!({
-                "name":CHECK, "head_sha":sha, "external_id":key, "status":"completed",
-                "conclusion":conclusion, "output":{"title":CHECK,"summary":summary}
-            })),
-        )?;
         Ok(())
     }
 
@@ -220,7 +231,12 @@ impl<S: Services> Handlers<S> {
         } else {
             "branch-check"
         };
-        let key = format!("{namespace}#{scope}#{sha}");
+        let mode = if self.config.emit_legacy_check {
+            "dual"
+        } else {
+            "primary"
+        };
+        let key = format!("{namespace}#{mode}#{scope}#{sha}");
         if !self.claim(&key, install, &owner, job.sha.is_some())? {
             return Ok(());
         }

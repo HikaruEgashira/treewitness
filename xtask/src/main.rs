@@ -123,6 +123,7 @@ fn distribution(target: &str, run_workspace_tests: bool) -> Result<()> {
     );
     fs::create_dir_all("dist")?;
     if target == LINUX {
+        run(Command::new("python3").args(["-B", "-m", "unittest", "discover", "-s", "tests"]))?;
         run(&mut Command::new("sisakulint"))?;
         run(Command::new("terraform").args(["fmt", "-check", "-recursive"]))?;
         for args in [

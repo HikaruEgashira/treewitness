@@ -1,0 +1,14 @@
+name: Treewitness deployment gate
+description: Require a successful official Treewitness check on the target commit
+inputs:
+  sha:
+    description: Full commit SHA to deploy
+    default: ${{ github.sha }}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TARGET_SHA: ${{ inputs.sha }}
+      run: python3 -I "$GITHUB_ACTION_PATH/gate.py"

@@ -75,6 +75,7 @@ fn setup() -> Handlers<Mock> {
             queue: "queue".into(),
             webhook_secret: "webhook-secret".into(),
             private_key: "private-key".into(),
+            emit_legacy_check: false,
             app_id: "7".into(),
             install_limit: "5".into(),
             global_limit: "50".into(),
@@ -403,7 +404,7 @@ fn worker_checks_exact_sha_and_retries_transient_failure() {
 #[test]
 fn lost_check_create_response_is_idempotent_and_app_scoped() {
     let app = setup();
-    let mut own = json!({"app":{"id":7},"external_id":"key","head_sha":SHA,"conclusion":"success"});
+    let mut own = json!({"name":"Treewitness","status":"completed","app":{"id":7},"external_id":"key","head_sha":SHA,"conclusion":"success"});
     app.services
         .respond(&[json!({"check_runs":[own],"total_count":1})]);
     app.check("install-token", "example/code", SHA, "key", "success", "ok")
@@ -415,8 +416,31 @@ fn lost_check_create_response_is_idempotent_and_app_scoped() {
         .unwrap();
     assert_eq!(
         app.services.calls.borrow().last().unwrap().1["name"],
-        "Treewitness / local-quality"
+        "Treewitness"
     );
+}
+
+#[test]
+fn dual_retry_creates_only_missing_legacy_run() {
+    let mut app = setup();
+    app.config.emit_legacy_check = true;
+    let own = json!({"name":"Treewitness","status":"completed","app":{"id":7},"external_id":"key","head_sha":SHA,"conclusion":"success"});
+    app.services.respond(&[
+        json!({"check_runs":[own],"total_count":1}),
+        json!({"check_runs":[],"total_count":0}),
+        json!({}),
+    ]);
+    app.check("install-token", "example/code", SHA, "key", "success", "ok")
+        .unwrap();
+    let calls = app.services.calls.borrow();
+    assert_eq!(calls.len(), 3);
+    assert!(calls[0].0.contains("check_name=Treewitness&"));
+    assert!(
+        calls[1]
+            .0
+            .contains("check_name=Treewitness%20%2F%20local-quality&")
+    );
+    assert_eq!(calls[2].1["name"], "Treewitness / local-quality");
 }
 
 #[test]

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::transport::{Cloud, Services};
 
-pub(crate) const CHECK: &str = "Treewitness / local-quality";
+pub(crate) const CHECK: &str = "Treewitness";
 pub(crate) const VERSION: &str = "quality-v1-1";
 
 #[derive(Deserialize)]
@@ -77,6 +77,7 @@ pub struct Config {
     pub(crate) queue: String,
     pub(crate) webhook_secret: String,
     pub(crate) private_key: String,
+    pub(crate) emit_legacy_check: bool,
     pub(crate) app_id: String,
     pub(crate) install_limit: String,
     pub(crate) global_limit: String,
@@ -97,6 +98,7 @@ impl Config {
             queue: value("QUEUE_URL"),
             webhook_secret: value("WEBHOOK_SECRET_ARN"),
             private_key: value("PRIVATE_KEY_SECRET_ARN"),
+            emit_legacy_check: value("EMIT_LEGACY_CHECK") == "true",
             app_id: value("APP_ID"),
             install_limit: env::var("INSTALLATION_HOURLY_LIMIT").unwrap_or_else(|_| "60".into()),
             global_limit: value("GLOBAL_HOURLY_LIMIT"),

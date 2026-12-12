@@ -133,3 +133,8 @@ variable "policy_layer" {
   description = "Load repository policies from a private, versioned Lambda layer to support policy maps larger than the environment variable limit."
   default     = false
 }
+
+variable "emit_legacy_check" {
+  type    = bool
+  default = false
+}

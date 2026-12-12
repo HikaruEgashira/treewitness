@@ -5,7 +5,7 @@ description: 公開 GitHub リポジトリに Treewitness を導入し、既存�
 
 # Treewitness の導入
 
-完了条件は、対象リポジトリの デフォルトブランチ に到達したコミットで、公式 App の `Treewitness / local-quality` が成功すること。
+完了条件は、対象リポジトリの デフォルトブランチ に到達したコミットで、公式 App の `Treewitness` が成功すること。
 
 1. **対象と履歴を確認する。** ホスト版の一般受付は公開リポジトリの デフォルトブランチ への push が対象。初回は first-parent の署名履歴をルートまで検証する。未署名の履歴や長い履歴で検証できない場合は、その原因を報告する。既存の履歴の書き換えや、ブランチ保護の緩和は導入手順に含めない。運営者が管理する trusted base とセルフホストの条件は[運用ガイド](../../docs/guide.md)を参照する。
 2. **App を接続する。** [公式 GitHub App](https://github.com/apps/treewitness/installations/new) で対象リポジトリを選ぶ。組織の承認待ちなら、SDK の準備とローカル検査を先に進める。
@@ -20,7 +20,7 @@ description: 公開 GitHub リポジトリに Treewitness を導入し、既存�
    次は Apple Silicon 用の例。他の環境では表の資産名に置き換える。ダウンロードと証明の検証に成功したら実行権限を付ける。
 
    ```sh
-   gh release download v0.3.0 --repo HikaruEgashira/treewitness --pattern treewitness-aarch64-apple-darwin --dir tools
+   gh release download v0.4.3 --repo HikaruEgashira/treewitness --pattern treewitness-aarch64-apple-darwin --dir tools
    gh attestation verify tools/treewitness-aarch64-apple-darwin --repo HikaruEgashira/treewitness
    install -m 755 tools/treewitness-aarch64-apple-darwin tools/treewitness
    ```
@@ -29,8 +29,8 @@ description: 公開 GitHub リポジトリに Treewitness を導入し、既存�
 5. **同じ SHA の Check Run を確認する。** 記録を署名付きコミットに含め、対象リポジトリの通常の PR・マージ手順に従う。マージで検査対象のツリーが変わった場合は、最新の候補で手順4を繰り返す。デフォルトブランチ 到達後、その push の SHA を使って確認する。
 
    ```sh
-   gh api --paginate "repos/$owner/$repo/commits/$sha/check-runs?per_page=100" |
-     jq -se --arg sha "$sha" '[.[].check_runs[] | select(.head_sha == $sha and .app.id == 6070083 and .name == "Treewitness / local-quality")] | max_by(.id) | .status == "completed" and .conclusion == "success"'
+   gh api --paginate "repos/$owner/$repo/commits/$sha/check-runs?filter=all&per_page=100" |
+     jq -se --arg sha "$sha" '[.[].check_runs[] | select(.head_sha == $sha and .app.id == 6070083 and .name == "Treewitness")] | max_by(.id) | .status == "completed" and .conclusion == "success"'
    ```
 
 既存の CI から移行する場合は、同じ SHA で既存ゲートと App の成功を確認してから切り替える。通常の PR head にも発行されるチェックだと仮定して、マージ前の必須チェックに追加しない。

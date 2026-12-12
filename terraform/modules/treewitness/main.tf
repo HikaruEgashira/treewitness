@@ -8,6 +8,7 @@ locals {
     reconcile = { timeout = 120, concurrency = 1, memory = 256 }
   }
   worker_env = {
+    EMIT_LEGACY_CHECK         = tostring(var.emit_legacy_check)
     APP_ID                    = var.app_id
     PRIVATE_KEY_SECRET_ARN    = var.app_private_key_secret_arn
     STATE_TABLE               = aws_dynamodb_table.state.name

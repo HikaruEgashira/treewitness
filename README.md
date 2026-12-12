@@ -15,7 +15,7 @@ Treewitness の出発点は、従来 CI が担ってきたテスト実行と合�
 対象リポジトリをコーディングエージェントで開き、次の一行を貼り付けます。
 
 ```text
-https://github.com/HikaruEgashira/treewitness/blob/main/skills/setup-treewitness/SKILL.md を読み、このリポジトリの既存テストをエージェント実行環境で実行して合格記録を作成し、デフォルトブランチに取り込まれたコミットの SHA で公式 App の「Treewitness / local-quality」が成功したことを確認してください。
+https://github.com/HikaruEgashira/treewitness/blob/main/skills/setup-treewitness/SKILL.md を読み、このリポジトリの既存テストをエージェント実行環境で実行して合格記録を作成し、デフォルトブランチに取り込まれたコミットの SHA で公式 App の「Treewitness」が成功したことを確認してください。
 ```
 
 [導入手順を読む](skills/setup-treewitness/SKILL.md)
@@ -31,3 +31,4 @@ https://github.com/HikaruEgashira/treewitness/blob/main/skills/setup-treewitness
 開発者はネイティブ CLI または Rust の **SDK** で検査済みのソースを記録できます。リリース担当者は **App** が対象コミットに付ける GitHub Check を確認できます。独自のツールから同じ基準で照合したい人は **core** を利用できます。3つをひとつのリリースとして配布します。
 
 [利用・セルフホストの手順](docs/guide.md) · [リリース一覧](https://github.com/HikaruEgashira/treewitness/releases) · [MIT License](LICENSE)
+GitHub Free の非公開リポジトリでは、公式 App の対象であれば [デプロイ前の検証 Action](docs/guide.md#deployment-gate-for-github-free-private-repositories) を利用できます。マージ自体は制限しません。
