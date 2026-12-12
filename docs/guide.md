@@ -1,6 +1,34 @@
 # Treewitness usage and operations
 
-Treewitness publishes the GitHub check **Treewitness / local-quality** on the exact commit pushed to any branch in the installation repository. Work branches can read ancestry checkpoints but never write them or change the trusted base. Separate deduplication keys allow default-branch verification of the same commit. It reads Git objects through the GitHub API. Repository scripts, binaries, symlinks and submodules are never executed or followed. The check attests that the signed history contains a matching quality record. The signer is responsible for running the suite before creating that record.
+Treewitness publishes the GitHub check **Treewitness** on the exact commit pushed to any branch in the installation repository. Work branches can read ancestry checkpoints but never write them or change the trusted base. Separate deduplication keys allow default-branch verification of the same commit. It reads Git objects through the GitHub API. Repository scripts, binaries, symlinks and submodules are never executed or followed. The check attests that the signed history contains a matching quality record. The signer is responsible for running the suite before creating that record.
+
+## Deployment gate for GitHub Free private repositories
+
+The official App must already cover the private repository under an operator-approved policy. This action does not enroll repositories or prevent merges. It stops subsequent deployment steps in this workflow only. Protect workflow edits and deploy exactly the verified SHA. Use a trusted runner with Python 3 and GitHub CLI and pin the action to a reviewed release commit in production.
+
+```yaml
+on:
+  push:
+    branches: [main]
+permissions:
+  checks: read
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: HikaruEgashira/treewitness@v0.4.3
+        with:
+          sha: ${{ github.sha }}
+  deploy:
+    needs: gate
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Deploy $GITHUB_SHA here"
+```
+
+The SHA defaults to `github.sha` (a synthetic merge commit on many PR events). Only the highest-ID `Treewitness` run from App 6070083 for this repository and SHA can pass. Missing or pending results wait up to 120 seconds; API errors and completed non-success results fail the job.
+
+For migration set `emit_legacy_check = true` before upgrading the worker. Confirm both `Treewitness / local-quality` and `Treewitness` on a fresh push, switch required checks to the new name and App, then restore the default `false`.
 
 ## Use in a repository
 
