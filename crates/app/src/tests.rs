@@ -91,6 +91,13 @@ fn job() -> Job {
     )
     .unwrap()
 }
+#[test]
+fn legacy_jobs_are_default_branch_jobs() {
+    let mut legacy = serde_json::to_value(job()).unwrap();
+    legacy.as_object_mut().unwrap().remove("default_branch");
+    assert_eq!(serde_json::from_value::<Job>(legacy).unwrap(), job());
+}
+
 fn envelope(kind: &str, payload: Value) -> Value {
     let raw = serde_json::to_vec(&payload).unwrap();
     let sig = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, b"secret"), &raw);

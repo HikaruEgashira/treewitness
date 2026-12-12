@@ -164,8 +164,39 @@ resource "aws_lambda_layer_version" "policies" {
   }
 }
 
+moved {
+  from = aws_lambda_function.function["worker"]
+  to   = aws_lambda_function.worker
+}
+
+resource "aws_lambda_function" "worker" {
+  function_name                  = "${var.name}-worker"
+  role                           = aws_iam_role.function["worker"].arn
+  runtime                        = "provided.al2023"
+  layers                         = aws_lambda_layer_version.policies[*].arn
+  handler                        = "app.worker"
+  architectures                  = ["x86_64"]
+  filename                       = var.package_file
+  source_code_hash               = var.package_sha256
+  timeout                        = local.functions.worker.timeout
+  memory_size                    = local.functions.worker.memory
+  reserved_concurrent_executions = local.functions.worker.concurrency
+
+  environment {
+    variables = merge(local.common_env, local.function_env.worker)
+  }
+
+  lifecycle {
+    precondition {
+      condition     = filebase64sha256(var.package_file) == var.package_sha256
+      error_message = "Package bytes do not match the pinned release checksum."
+    }
+  }
+  depends_on = [aws_iam_role_policy.function]
+}
+
 resource "aws_lambda_function" "function" {
-  for_each                       = local.functions
+  for_each                       = { for name, config in local.functions : name => config if name != "worker" }
   function_name                  = "${var.name}-${each.key}"
   role                           = aws_iam_role.function[each.key].arn
   runtime                        = "provided.al2023"
@@ -188,12 +219,12 @@ resource "aws_lambda_function" "function" {
       error_message = "Package bytes do not match the pinned release checksum."
     }
   }
-  depends_on = [aws_iam_role_policy.function]
+  depends_on = [aws_iam_role_policy.function, aws_lambda_function.worker]
 }
 
 resource "aws_lambda_event_source_mapping" "jobs" {
   event_source_arn = aws_sqs_queue.jobs.arn
-  function_name    = aws_lambda_function.function["worker"].arn
+  function_name    = aws_lambda_function.worker.arn
   batch_size       = 1
   scaling_config {
     maximum_concurrency = local.functions.worker.concurrency
