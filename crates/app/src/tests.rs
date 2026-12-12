@@ -87,7 +87,7 @@ fn repo() -> Value {
 }
 fn job() -> Job {
     serde_json::from_value(
-        json!({"repo":"example/code","repo_id":1,"install":2,"private":true,"sha":SHA}),
+        json!({"repo":"example/code","repo_id":1,"install":2,"private":true,"sha":SHA,"default_branch":true}),
     )
     .unwrap()
 }
@@ -179,10 +179,11 @@ fn policy_is_bound_to_installation_repository_visibility_and_ref() {
 }
 
 #[test]
-fn enqueues_only_the_default_branch_named_in_the_signed_push() {
+fn classifies_signed_branch_pushes_and_ignores_tags() {
     for (branch, accepted) in [
         ("refs/heads/release/stable", true),
-        ("refs/heads/main", false),
+        ("refs/heads/main", true),
+        ("refs/heads/", false),
         ("refs/tags/release/stable", false),
     ] {
         let app = setup();
@@ -203,6 +204,12 @@ fn enqueues_only_the_default_branch_named_in_the_signed_push() {
                 .any(|(name, _)| name == "AmazonSQS.SendMessage"),
             accepted
         );
+        if accepted {
+            let calls = app.services.calls.borrow();
+            let queued: Job =
+                serde_json::from_str(calls[2].1["MessageBody"].as_str().unwrap()).unwrap();
+            assert_eq!(queued.default_branch, branch == "refs/heads/release/stable");
+        }
     }
 }
 
@@ -320,7 +327,7 @@ fn verified_objects() -> (Value, Value) {
 
 #[test]
 fn worker_checks_exact_sha_and_retries_transient_failure() {
-    for mode in ["valid", "unsigned", "transient"] {
+    for mode in ["valid", "branch", "unsigned", "transient"] {
         let app = setup();
         let (mut commit, tree) = verified_objects();
         app.services.respond(&[
@@ -331,6 +338,7 @@ fn worker_checks_exact_sha_and_retries_transient_failure() {
         ]);
         match mode {
             "valid" => app.services.respond(&[commit, tree, json!({})]),
+            "branch" => app.services.respond(&[commit, tree]),
             "unsigned" => {
                 commit["verification"]["verified"] = json!(false);
                 app.services.respond(&[commit]);
@@ -351,8 +359,16 @@ fn worker_checks_exact_sha_and_retries_transient_failure() {
             json!({}),
             json!({}),
         ]);
-        app.process(job()).unwrap();
+        app.process(Job {
+            default_branch: mode != "branch",
+            ..job()
+        })
+        .unwrap();
         let calls = app.services.calls.borrow();
+        assert_eq!(
+            calls.iter().any(|(name, _)| name.ends_with(".PutItem")),
+            mode == "valid"
+        );
         assert_eq!(
             calls[2],
             (
@@ -364,7 +380,7 @@ fn worker_checks_exact_sha_and_retries_transient_failure() {
         assert_eq!(posted["head_sha"], SHA);
         assert_eq!(
             posted["conclusion"],
-            if mode == "valid" {
+            if mode != "unsigned" {
                 "success"
             } else {
                 "failure"

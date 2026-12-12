@@ -148,6 +148,8 @@ pub(crate) struct Job {
     pub install: u64,
     pub private: bool,
     pub sha: Option<String>,
+    #[serde(default)]
+    pub default_branch: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub occurrence: Option<String>,
 }

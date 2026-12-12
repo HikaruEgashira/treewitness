@@ -25,6 +25,7 @@ struct Verification<'a, S> {
     app: &'a Handlers<S>,
     token: &'a str,
     marker_prefix: String,
+    default_branch: bool,
     remaining: usize,
     prefetched: HashMap<String, Value>,
 }
@@ -45,6 +46,9 @@ impl<S: Services> Backend for Verification<'_, S> {
             .is_null())
     }
     fn mark_verified(&mut self, sha: &str) -> Result<()> {
+        if !self.default_branch {
+            return Ok(());
+        }
         self.app
             .marker(&format!("{}{sha}", self.marker_prefix), 90 * 86400)
     }
@@ -211,7 +215,12 @@ impl<S: Services> Handlers<S> {
             }
         };
         ensure!(valid_sha(&sha), "invalid commit ID");
-        let key = format!("check#{scope}#{sha}");
+        let namespace = if job.default_branch {
+            "check"
+        } else {
+            "branch-check"
+        };
+        let key = format!("{namespace}#{scope}#{sha}");
         if !self.claim(&key, install, &owner, job.sha.is_some())? {
             return Ok(());
         }
@@ -241,6 +250,7 @@ impl<S: Services> Handlers<S> {
             app: self,
             token: &token,
             marker_prefix: format!("ancestry#{scope}#"),
+            default_branch: job.default_branch,
             remaining: API_BUDGET,
             prefetched: HashMap::new(),
         };
