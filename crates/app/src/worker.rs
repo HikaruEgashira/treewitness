@@ -128,7 +128,7 @@ impl<S: Services> Handlers<S> {
                 "Treewitness%20%2F%20local-quality",
             ),
         ];
-        for &(name, query) in &names[..1 + usize::from(self.config.emit_legacy_check)] {
+        for &(name, query) in &names[..1 + usize::from(self.config.dual_checks(repo))] {
             let path = format!(
                 "/repos/{repo}/commits/{sha}/check-runs?check_name={query}&filter=all&per_page=100"
             );
@@ -231,7 +231,7 @@ impl<S: Services> Handlers<S> {
         } else {
             "branch-check"
         };
-        let mode = if self.config.emit_legacy_check {
+        let mode = if self.config.dual_checks(repo) {
             "dual"
         } else {
             "primary"

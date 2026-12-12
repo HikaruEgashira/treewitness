@@ -28,7 +28,7 @@ jobs:
 
 The SHA defaults to `github.sha` (a synthetic merge commit on many PR events). Only the highest-ID `Treewitness` run from App 6070083 for this repository and SHA can pass. Missing or pending results wait up to 120 seconds; API errors and completed non-success results fail the job.
 
-For migration set `emit_legacy_check = true` before upgrading the worker. Confirm both `Treewitness / local-quality` and `Treewitness` on a fresh push, switch required checks to the new name and App, then restore the default `false`.
+Set `legacy_check_repositories = ["Example/code"]` to publish both `Treewitness` and `Treewitness / local-quality` only for listed repositories. Names match the entire owner/repository pair without regard to case. The default set is empty. `emit_legacy_check = true` overrides the list and enables both names everywhere. Confirm both checks on a fresh push, migrate workflows and required checks to the new name and App, then remove the repository from the set.
 
 ## Use in a repository
 

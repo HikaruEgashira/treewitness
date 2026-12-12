@@ -78,12 +78,21 @@ pub struct Config {
     pub(crate) webhook_secret: String,
     pub(crate) private_key: String,
     pub(crate) emit_legacy_check: bool,
+    pub(crate) legacy_check_repositories: String,
     pub(crate) app_id: String,
     pub(crate) install_limit: String,
     pub(crate) global_limit: String,
 }
 
 impl Config {
+    pub(crate) fn dual_checks(&self, repo: &str) -> bool {
+        self.emit_legacy_check
+            || self
+                .legacy_check_repositories
+                .split(',')
+                .any(|name| !name.is_empty() && name.eq_ignore_ascii_case(repo))
+    }
+
     pub fn from_env() -> Result<Self> {
         let value = |key| env::var(key).unwrap_or_default();
         Ok(Self {
@@ -99,6 +108,7 @@ impl Config {
             webhook_secret: value("WEBHOOK_SECRET_ARN"),
             private_key: value("PRIVATE_KEY_SECRET_ARN"),
             emit_legacy_check: value("EMIT_LEGACY_CHECK") == "true",
+            legacy_check_repositories: value("LEGACY_CHECK_REPOSITORIES"),
             app_id: value("APP_ID"),
             install_limit: env::var("INSTALLATION_HOURLY_LIMIT").unwrap_or_else(|_| "60".into()),
             global_limit: value("GLOBAL_HOURLY_LIMIT"),

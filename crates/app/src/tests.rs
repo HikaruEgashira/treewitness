@@ -76,6 +76,7 @@ fn setup() -> Handlers<Mock> {
             webhook_secret: "webhook-secret".into(),
             private_key: "private-key".into(),
             emit_legacy_check: false,
+            legacy_check_repositories: String::new(),
             app_id: "7".into(),
             install_limit: "5".into(),
             global_limit: "50".into(),
@@ -421,9 +422,21 @@ fn lost_check_create_response_is_idempotent_and_app_scoped() {
 }
 
 #[test]
+fn legacy_checks_require_an_exact_repository_unless_global() {
+    let mut app = setup();
+    assert!(!app.config.dual_checks("example/code"));
+    app.config.legacy_check_repositories = "foo/bar,Example/code".into();
+    assert!(app.config.dual_checks("example/CODE"));
+    assert!(!app.config.dual_checks("example/code-extra"));
+    assert!(!app.config.dual_checks("other/code"));
+    app.config.emit_legacy_check = true;
+    assert!(app.config.dual_checks("other/code"));
+}
+
+#[test]
 fn dual_retry_creates_only_missing_legacy_run() {
     let mut app = setup();
-    app.config.emit_legacy_check = true;
+    app.config.legacy_check_repositories = "Example/code".into();
     let own = json!({"name":"Treewitness","status":"completed","app":{"id":7},"external_id":"key","head_sha":SHA,"conclusion":"success"});
     app.services.respond(&[
         json!({"check_runs":[own],"total_count":1}),

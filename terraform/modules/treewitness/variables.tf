@@ -138,3 +138,13 @@ variable "emit_legacy_check" {
   type    = bool
   default = false
 }
+
+variable "legacy_check_repositories" {
+  type        = set(string)
+  default     = []
+  description = "Exact owner/repository names that also need the legacy check, matched case-insensitively."
+  validation {
+    condition     = alltrue([for repo in var.legacy_check_repositories : can(regex("^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$", repo))])
+    error_message = "Use owner/repository names without wildcards."
+  }
+}
