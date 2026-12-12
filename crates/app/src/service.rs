@@ -85,6 +85,13 @@ pub struct Config {
 }
 
 impl Config {
+    pub(crate) fn read_legacy_repositories(path: &std::path::Path) -> Result<String> {
+        Ok(std::fs::read_to_string(path)
+            .context("read legacy check repository file")?
+            .trim_end()
+            .to_owned())
+    }
+
     pub(crate) fn dual_checks(&self, repo: &str) -> bool {
         self.emit_legacy_check
             || self
@@ -108,7 +115,10 @@ impl Config {
             webhook_secret: value("WEBHOOK_SECRET_ARN"),
             private_key: value("PRIVATE_KEY_SECRET_ARN"),
             emit_legacy_check: value("EMIT_LEGACY_CHECK") == "true",
-            legacy_check_repositories: value("LEGACY_CHECK_REPOSITORIES"),
+            legacy_check_repositories: match env::var_os("LEGACY_CHECK_REPOSITORIES_FILE") {
+                Some(path) => Self::read_legacy_repositories(path.as_ref())?,
+                None => value("LEGACY_CHECK_REPOSITORIES"),
+            },
             app_id: value("APP_ID"),
             install_limit: env::var("INSTALLATION_HOURLY_LIMIT").unwrap_or_else(|_| "60".into()),
             global_limit: value("GLOBAL_HOURLY_LIMIT"),

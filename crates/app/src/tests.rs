@@ -422,6 +422,23 @@ fn lost_check_create_response_is_idempotent_and_app_scoped() {
 }
 
 #[test]
+fn large_legacy_layer_matches_the_last_repository() {
+    let mut app = setup();
+    let path = std::env::temp_dir().join(format!("treewitness-legacy-{}", std::process::id()));
+    let names = (0..200)
+        .map(|index| format!("example/repository-number-{index:04}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    assert!(names.len() > 4096);
+    std::fs::write(&path, format!("{names}\n")).unwrap();
+    app.config.legacy_check_repositories = Config::read_legacy_repositories(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(app.config.dual_checks("Example/repository-number-0199"));
+    assert!(!app.config.dual_checks("example/repository-number-0200"));
+    assert!(Config::read_legacy_repositories(&path).is_err());
+}
+
+#[test]
 fn legacy_checks_require_an_exact_repository_unless_global() {
     let mut app = setup();
     assert!(!app.config.dual_checks("example/code"));
