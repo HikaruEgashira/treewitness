@@ -24,7 +24,7 @@
           };
           sisakulint = pkgs.stdenvNoCC.mkDerivation rec {
             pname = "sisakulint";
-            version = "0.4.2";
+            version = "0.4.1";
             src = pkgs.fetchurl {
               url = "https://github.com/gh-intel/sisakulint/releases/download/v${version}/sisakulint_${version}_${if linux then "linux_amd64" else "darwin_arm64"}.tar.gz";
               hash = if linux then "sha256-5fDWql1GM5QeDR/K1VlabEDaCfsMjXtbH9b0rEKhEqY="
