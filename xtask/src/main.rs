@@ -158,6 +158,9 @@ fn distribution(target: &str, run_workspace_tests: bool) -> Result<()> {
     ])?;
     let binary = Path::new("dist").join(format!("treewitness-{target}"));
     fs::copy(target_dir.join(target).join("release/treewitness"), &binary)?;
+    if target != LINUX {
+        system_libs_only(&binary, target)?;
+    }
     run(Command::new(binary).args(["--revision", "HEAD"]))
 }
 
@@ -290,4 +293,27 @@ fn main() -> Result<()> {
             "usage: xtask package INPUT OUTPUT | distribution TARGET [--skip-workspace-tests] | prepare-release | publish-release"
         ),
     }
+}
+
+/// The nix devShell links libiconv from /nix/store, which end users lack; point it at the macOS copy.
+fn system_libs_only(binary: &Path, target: &str) -> Result<()> {
+    let path = binary.to_str().context("non-UTF-8 path")?;
+    let libs = output("otool", &["-L", path])?;
+    let mut changed = false;
+    for lib in libs.lines().skip(1).filter_map(|l| l.split_whitespace().next()) {
+        if lib.starts_with("/usr/lib/") || lib.starts_with("/System/") {
+            continue;
+        }
+        ensure!(lib.ends_with("/libiconv.2.dylib"), "{target} binary links {lib}");
+        run(Command::new("install_name_tool").args(["-change", lib, "/usr/lib/libiconv.2.dylib", path]))?;
+        changed = true;
+    }
+    if changed {
+        run(Command::new("codesign").args(["--force", "--sign", "-", path]))?;
+    }
+    let libs = output("otool", &["-L", path])?;
+    for lib in libs.lines().skip(1).filter_map(|l| l.split_whitespace().next()) {
+        ensure!(lib.starts_with("/usr/lib/") || lib.starts_with("/System/"), "{target} binary links {lib}");
+    }
+    Ok(())
 }
