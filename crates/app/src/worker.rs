@@ -297,6 +297,9 @@ impl<S: Services> Handlers<S> {
                 format!("Verified quality-v1 record and signed ancestry. Digest: {digest}."),
             ),
             Err(VerifyError::Rejected(_)) => ("failure", REJECTION.to_owned()),
+            Err(e @ VerifyError::Unverified { .. }) => {
+                ("failure", format!("{REJECTION} Reason: {e}."))
+            }
             Err(VerifyError::Backend(e)) if e.is::<BudgetExhausted>() => {
                 ("failure", REJECTION.to_owned())
             }

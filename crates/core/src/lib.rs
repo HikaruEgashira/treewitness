@@ -21,6 +21,8 @@ pub trait Backend {
 #[derive(Debug, PartialEq, Eq)]
 pub enum VerifyError<E> {
     Rejected(&'static str),
+    /// A first-parent commit that GitHub does not report as verified.
+    Unverified { sha: String, reason: String },
     Backend(E),
 }
 
@@ -28,6 +30,10 @@ impl<E: fmt::Display> fmt::Display for VerifyError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Rejected(reason) => f.write_str(reason),
+            Self::Unverified { sha, reason } => write!(
+                f,
+                "unverified commit on first-parent path: {sha} (verification.reason={reason})"
+            ),
             Self::Backend(error) => error.fmt(f),
         }
     }
@@ -191,7 +197,7 @@ pub fn verify<B: Backend>(
     sha: &str,
     base: Option<&str>,
 ) -> Result<String, VerifyError<B::Error>> {
-    use VerifyError::{Backend, Rejected};
+    use VerifyError::{Backend, Rejected, Unverified};
     let valid_part = |s: &str| {
         !matches!(s, "" | "." | "..")
             && s.bytes()
@@ -221,10 +227,18 @@ pub fn verify<B: Backend>(
         let commit = backend
             .get(&format!("{prefix}/commits/{current}"))
             .map_err(Backend)?;
-        if commit["sha"].as_str() != Some(&current)
-            || commit["verification"]["verified"].as_bool() != Some(true)
-        {
+        if commit["sha"].as_str() != Some(&current) {
             return Err(Rejected("unverified commit on first-parent path"));
+        }
+        if commit["verification"]["verified"].as_bool() != Some(true) {
+            let reason = commit["verification"]["reason"]
+                .as_str()
+                .filter(|r| r.len() <= 64 && r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+                .unwrap_or("unknown");
+            return Err(Unverified {
+                sha: current,
+                reason: reason.to_owned(),
+            });
         }
         if root.is_none() {
             root = Some(

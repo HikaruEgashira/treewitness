@@ -96,7 +96,7 @@ fn fixture(suffix: &str) -> Fixture {
 fn rejected(f: &mut Fixture, base: Option<&str>) {
     assert!(matches!(
         verify(f, REPO, TIP, base),
-        Err(VerifyError::Rejected(_))
+        Err(VerifyError::Rejected(_) | VerifyError::Unverified { .. })
     ));
     assert!(f.written.is_empty());
 }
@@ -197,4 +197,18 @@ fn validates_inputs_before_lookup() {
             Err(VerifyError::Rejected(_))
         ));
     }
+}
+
+#[test]
+fn unverified_commit_reports_sha_and_reason() {
+    let mut f = fixture("\n");
+    f.commits.get_mut(MID).unwrap()["verification"] = json!({"verified":false,"reason":"unknown_key"});
+    assert_eq!(
+        verify(&mut f, REPO, TIP, Some(BASE)),
+        Err(VerifyError::Unverified {
+            sha: MID.into(),
+            reason: "unknown_key".into()
+        })
+    );
+    assert!(f.written.is_empty());
 }
