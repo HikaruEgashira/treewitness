@@ -96,7 +96,7 @@ fn fixture(suffix: &str) -> Fixture {
 fn rejected(f: &mut Fixture, base: Option<&str>) {
     assert!(matches!(
         verify(f, REPO, TIP, base),
-        Err(VerifyError::Rejected(_))
+        Err(VerifyError::Rejected(_) | VerifyError::Unverified { .. })
     ));
     assert!(f.written.is_empty());
 }
@@ -197,4 +197,48 @@ fn validates_inputs_before_lookup() {
             Err(VerifyError::Rejected(_))
         ));
     }
+}
+
+#[test]
+fn unverified_commit_reports_its_sha_and_a_safe_reason() {
+    let long = "a".repeat(65);
+    for (reason, expected) in [
+        (json!("unsigned"), "unsigned"),
+        (json!("bad_email"), "bad_email"),
+        (json!("a".repeat(64)), &long[..64]),
+        (json!(long), "unknown"),
+        (json!(""), "unknown"),
+        (json!("no user"), "unknown"),
+        (json!("[x](https://example.com)"), "unknown"),
+        (json!("unsigned\n"), "unknown"),
+        (json!("é"), "unknown"),
+        (json!(1), "unknown"),
+        (Value::Null, "unknown"),
+    ] {
+        let mut f = fixture("\n");
+        f.commits.get_mut(MID).unwrap()["verification"] = json!({"verified":false,"reason":reason});
+        assert_eq!(
+            verify(&mut f, REPO, TIP, Some(BASE)),
+            Err(VerifyError::Unverified {
+                sha: MID.into(),
+                reason: expected.into(),
+            })
+        );
+    }
+}
+
+#[test]
+fn other_rejections_keep_distinct_reasons() {
+    assert_eq!(
+        verify(&mut fixture(" \n"), REPO, TIP, Some(BASE)),
+        Err(VerifyError::Rejected("quality record mismatch"))
+    );
+    let mut f = fixture("\n");
+    f.commits.get_mut(MID).unwrap()["sha"] = json!(BASE);
+    assert_eq!(
+        verify(&mut f, REPO, TIP, Some(BASE)),
+        Err(VerifyError::Rejected(
+            "commit response does not match the requested commit"
+        ))
+    );
 }

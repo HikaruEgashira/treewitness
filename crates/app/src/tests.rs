@@ -584,3 +584,78 @@ fn app_jwt_signs_short_lived_rs256_claims_with_current_secret() -> Result<()> {
         .unwrap();
     Ok(())
 }
+
+#[test]
+fn rejection_reason_is_shown_in_the_check_output() {
+    const POLICY: &str =
+        "The commit did not satisfy the quality-v1 record and signed ancestry policy.";
+    let unverified = |reason: &str| {
+        format!(
+            "unverified commit on first-parent path: {SHA} (verification.reason: {reason})"
+        )
+    };
+    for (mode, expected) in [
+        ("unsigned", unverified("unsigned")),
+        ("<b>bad</b> reason", unverified("unknown")),
+        ("record", "quality record mismatch".into()),
+        (
+            "budget",
+            "verification exceeds the API request budget".into(),
+        ),
+    ] {
+        let app = setup();
+        let (mut commit, mut tree) = verified_objects();
+        app.services.respond(&[
+            json!({}),
+            json!({}),
+            json!({"token":"install-token"}),
+            repo(),
+        ]);
+        match mode {
+            "record" => {
+                let runs = git_tree("100644", "quality", SHA);
+                let github = git_tree("40000", "local-runs", &runs);
+                let root = git_tree("40000", ".github", &github);
+                commit["tree"]["sha"] = json!(root);
+                tree["sha"] = json!(root);
+                for (index, sha) in [github.as_str(), &runs, SHA].into_iter().enumerate() {
+                    tree["tree"][index]["sha"] = json!(sha);
+                }
+                app.services.respond(&[commit, tree]);
+            }
+            "budget" => {
+                // Each commit after the tip costs one cache lookup and one API read.
+                let id = |n: usize| match n {
+                    0 => SHA.to_owned(),
+                    _ => format!("{n:040x}"),
+                };
+                for n in 0..250 {
+                    if n > 0 {
+                        app.services.respond(&[json!({})]);
+                    }
+                    commit["sha"] = json!(id(n));
+                    commit["parents"] = json!([{"sha":id(n + 1)}]);
+                    app.services.respond(&[commit.clone()]);
+                }
+                app.services.respond(&[json!({})]);
+            }
+            reason => {
+                commit["verification"] = json!({"verified":false,"reason":reason});
+                app.services.respond(&[commit]);
+            }
+        }
+        app.services.respond(&[
+            json!({"check_runs":[],"total_count":0}),
+            json!({}),
+            json!({}),
+        ]);
+        app.process(job()).unwrap();
+        let calls = app.services.calls.borrow();
+        let posted = &calls[calls.len() - 2].1;
+        assert_eq!(posted["conclusion"], "failure");
+        assert_eq!(
+            posted["output"]["summary"],
+            format!("{POLICY} Reason: {expected}.")
+        );
+    }
+}

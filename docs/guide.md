@@ -44,7 +44,7 @@ tools/treewitness --revision HEAD --output .github/local-runs/quality
 
 The format uses the NUL-delimited output of `git ls-tree -rz --full-tree`. Modes, object types, blob or submodule IDs and full path bytes contribute to the digest. Only the record path is excluded. Treewitness reconstructs all tree object IDs to detect lossy API path decoding. A truncated or inconsistent tree fails verification.
 
-Public onboarding verifies GitHub's signature verdict for every commit on the first-parent path, including the root. For an explicitly configured repository, the operator pins the installation ID, repository ID and trusted base commit. Each commit after that base must be verified and the base must be reachable through first parents. Repository content cannot override the operator's base. Configure GitHub rulesets to require this check from the specific Treewitness integration ID to prevent a check with the same name from another publisher satisfying policy.
+Public onboarding verifies GitHub's signature verdict for every commit on the first-parent path, including the root. For an explicitly configured repository, the operator pins the installation ID, repository ID and trusted base commit. Each commit after that base must be verified and the base must be reachable through first parents. A failed check states the reason in its output. For an unverified commit it names the commit SHA and GitHub's `verification.reason`, or `unknown` if that value is not a short identifier. Repository content cannot override the operator's base. Configure GitHub rulesets to require this check from the specific Treewitness integration ID to prevent a check with the same name from another publisher satisfying policy.
 
 ## Deploy
 

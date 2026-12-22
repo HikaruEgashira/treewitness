@@ -21,6 +21,12 @@ pub trait Backend {
 #[derive(Debug, PartialEq, Eq)]
 pub enum VerifyError<E> {
     Rejected(&'static str),
+    /// A first-parent commit without a verified signature. `reason` is GitHub's
+    /// `verification.reason`, or `unknown` when it is not a short identifier.
+    Unverified {
+        sha: String,
+        reason: String,
+    },
     Backend(E),
 }
 
@@ -28,12 +34,28 @@ impl<E: fmt::Display> fmt::Display for VerifyError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Rejected(reason) => f.write_str(reason),
+            Self::Unverified { sha, reason } => write!(
+                f,
+                "unverified commit on first-parent path: {sha} (verification.reason: {reason})"
+            ),
             Self::Backend(error) => error.fmt(f),
         }
     }
 }
 
 impl<E: std::error::Error + 'static> std::error::Error for VerifyError<E> {}
+
+/// Keep untrusted text out of messages: only short `[A-Za-z0-9_]` reasons pass.
+fn verification_reason(commit: &Value) -> String {
+    commit["verification"]["reason"]
+        .as_str()
+        .filter(|s| {
+            (1..=64).contains(&s.len())
+                && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+        .unwrap_or("unknown")
+        .to_owned()
+}
 
 pub fn oid(value: &str) -> Result<&str, &'static str> {
     if value.len() == 40
@@ -191,7 +213,7 @@ pub fn verify<B: Backend>(
     sha: &str,
     base: Option<&str>,
 ) -> Result<String, VerifyError<B::Error>> {
-    use VerifyError::{Backend, Rejected};
+    use VerifyError::{Backend, Rejected, Unverified};
     let valid_part = |s: &str| {
         !matches!(s, "" | "." | "..")
             && s.bytes()
@@ -221,10 +243,14 @@ pub fn verify<B: Backend>(
         let commit = backend
             .get(&format!("{prefix}/commits/{current}"))
             .map_err(Backend)?;
-        if commit["sha"].as_str() != Some(&current)
-            || commit["verification"]["verified"].as_bool() != Some(true)
-        {
-            return Err(Rejected("unverified commit on first-parent path"));
+        if commit["sha"].as_str() != Some(&current) {
+            return Err(Rejected("commit response does not match the requested commit"));
+        }
+        if commit["verification"]["verified"].as_bool() != Some(true) {
+            return Err(Unverified {
+                reason: verification_reason(&commit),
+                sha: current,
+            });
         }
         if root.is_none() {
             root = Some(

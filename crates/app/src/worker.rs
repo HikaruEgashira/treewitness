@@ -10,7 +10,7 @@ use crate::{
 };
 
 const API_BUDGET: usize = 250;
-const REJECTION: &str = "The commit did not satisfy the quality-v1 record and signed ancestry policy within the verification budget.";
+const REJECTION: &str = "The commit did not satisfy the quality-v1 record and signed ancestry policy.";
 
 #[derive(Debug)]
 struct BudgetExhausted;
@@ -296,11 +296,8 @@ impl<S: Services> Handlers<S> {
                 "success",
                 format!("Verified quality-v1 record and signed ancestry. Digest: {digest}."),
             ),
-            Err(VerifyError::Rejected(_)) => ("failure", REJECTION.to_owned()),
-            Err(VerifyError::Backend(e)) if e.is::<BudgetExhausted>() => {
-                ("failure", REJECTION.to_owned())
-            }
-            Err(VerifyError::Backend(e)) => return Err(e),
+            Err(VerifyError::Backend(e)) if !e.is::<BudgetExhausted>() => return Err(e),
+            Err(e) => ("failure", format!("{REJECTION} Reason: {e}.")),
         };
         self.check(&token, repo, &sha, &key, conclusion, &summary)?;
         self.finish(&key, &owner, None)
