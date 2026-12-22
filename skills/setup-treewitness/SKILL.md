@@ -7,7 +7,7 @@ description: 公開 GitHub リポジトリに Treewitness を導入し、既存�
 
 完了条件は、対象リポジトリの デフォルトブランチ に到達したコミットで、公式 App の `Treewitness` が成功すること。
 
-1. **対象と履歴を確認する。** ホスト版の一般受付は公開リポジトリの デフォルトブランチ への push が対象。初回は first-parent の署名履歴をルートまで検証する。未署名の履歴や長い履歴で検証できない場合は、その原因を報告する。既存の履歴の書き換えや、ブランチ保護の緩和は導入手順に含めない。運営者が管理する trusted base とセルフホストの条件は[運用ガイド](../../docs/guide.md)を参照する。
+1. **対象と履歴を確認する。** ホスト版の一般受付は公開リポジトリのブランチへの push が対象で、作業ブランチも含む。App の接続時はデフォルトブランチの先頭を検証する。初回は first-parent の署名履歴をルートまで検証する。未署名の履歴や長い履歴で検証できない場合は、その原因を報告する。既存の履歴の書き換えや、ブランチ保護の緩和は導入手順に含めない。運営者が管理する trusted base とセルフホストの条件は[運用ガイド](../../docs/guide.md)を参照する。
 2. **App を接続する。** [公式 GitHub App](https://github.com/apps/treewitness/installations/new) で対象リポジトリを選ぶ。組織の承認待ちなら、SDK の準備とローカル検査を先に進める。
 3. **CLI を用意する。** [aqua](https://aquaproj.github.io/) で署名付きリリースを取得する。チェックサムとビルド証明は aqua が検証する。`tools/treewitness` の代わりに `treewitness` を使う。
 
@@ -33,4 +33,4 @@ description: 公開 GitHub リポジトリに Treewitness を導入し、既存�
      jq -se --arg sha "$sha" '[.[].check_runs[] | select(.head_sha == $sha and .app.id == 6070083 and .name == "Treewitness")] | max_by(.id) | .status == "completed" and .conclusion == "success"'
    ```
 
-既存の CI から移行する場合は、同じ SHA で既存ゲートと App の成功を確認してから切り替える。通常の PR head にも発行されるチェックだと仮定して、マージ前の必須チェックに追加しない。
+既存の CI から移行する場合は、同じ SHA で既存ゲートと App の成功を確認してから切り替える。同じリポジトリのブランチから出した PR の head には push 時に発行されるが、fork から出した PR の head には発行されない。マージ前の必須チェックには、対象リポジトリの PR head で発行を確認してから追加する。
