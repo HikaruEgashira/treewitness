@@ -28,6 +28,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
+      - name: Test the distribution check filter
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: bash tests/distribution-quality.sh
       - name: Verify Treewitness quality for this main commit
         id: quality
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.target == 'x86_64-unknown-linux-musl'
@@ -35,12 +38,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          if gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" |
-            jq -se --arg sha "$GITHUB_SHA" '
-              [.[].check_runs[] | select(.head_sha == $sha and .app.id == 6070083 and .name == "Treewitness / local-quality")]
-              | max_by(.id)
-              | .status == "completed" and .conclusion == "success"
-            '; then
+          if gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?filter=all&per_page=100" |
+            jq -se --arg sha "$GITHUB_SHA" -f .github/distribution-quality.jq; then
             echo "verified=true" >> "$GITHUB_OUTPUT"
           else
             echo "Treewitness quality is unavailable for this commit. Running workspace tests."
