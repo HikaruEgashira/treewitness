@@ -39,7 +39,7 @@ To produce a record, run the repository's quality suite on a clean checkout of t
 ```bash
 set -euo pipefail
 mkdir -p .github/local-runs
-tools/treewitness --revision HEAD --output .github/local-runs/quality
+treewitness --revision HEAD --output .github/local-runs/quality
 ```
 
 The format uses the NUL-delimited output of `git ls-tree -rz --full-tree`. Modes, object types, blob or submodule IDs and full path bytes contribute to the digest. Only the record path is excluded. Treewitness reconstructs all tree object IDs to detect lossy API path decoding. A truncated or inconsistent tree fails verification.
@@ -69,7 +69,7 @@ On x86-64 Linux the flake supplies the Rust musl target and C linker. Build the 
 nix develop --command cargo run --locked -p xtask -- distribution x86_64-unknown-linux-musl
 ```
 
-A verified signed tag publishes the native Lambda archive, standalone clients, crate archives and SHA256SUMS in an immutable GitHub release. Verify the archive with `gh attestation verify local-quality.zip --repo HikaruEgashira/treewitness`. Run `tools/treewitness check-history` with an authenticated GitHub CLI to verify the historical pleno-dlp fixture over the live API.
+A verified signed tag publishes the native Lambda archive, standalone clients, crate archives and SHA256SUMS in an immutable GitHub release. Verify the archive with `gh attestation verify local-quality.zip --repo HikaruEgashira/treewitness`. Run `treewitness check-history` with an authenticated GitHub CLI to verify the historical pleno-dlp fixture over the live API.
 
 ## Consumer input example
 
@@ -107,7 +107,7 @@ Use the [setup instructions](../skills/setup-treewitness/SKILL.md) to install th
 
 ```sh
 mkdir -p .github/local-runs
-tools/treewitness --revision HEAD --output .github/local-runs/quality
+treewitness --revision HEAD --output .github/local-runs/quality
 ```
 
 Rust callers can depend on `treewitness-sdk` to generate a record, or on `treewitness-core` to verify a commit with their own authenticated GitHub transport. Both are available from the signed Git tag.
