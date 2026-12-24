@@ -346,7 +346,7 @@ fn worker_checks_exact_sha_and_retries_transient_failure() {
             repo(),
         ]);
         match mode {
-            "valid" => app.services.respond(&[commit, tree, json!({})]),
+            "valid" => app.services.respond(&[commit, json!({}), tree, json!({})]),
             "branch" => app.services.respond(&[commit, tree]),
             "unsigned" => {
                 commit["verification"]["verified"] = json!(false);
@@ -583,4 +583,140 @@ fn app_jwt_signs_short_lived_rs256_claims_with_current_secret() -> Result<()> {
         .verify(message.as_bytes(), &URL_SAFE_NO_PAD.decode(signature)?)
         .unwrap();
     Ok(())
+}
+
+#[test]
+fn rejection_reason_is_shown_in_the_check_output() {
+    let unverified = |reason: &str| {
+        format!("unverified commit on first-parent path: {SHA} (verification.reason: {reason})")
+    };
+    let digest = treewitness_core::object_hash("blob", b"");
+    for (mode, expected) in [
+        ("unknown_key", unverified("unknown_key")),
+        ("<b>bad</b> reason", unverified("unknown")),
+        (
+            "record",
+            format!("quality record mismatch: the committed tree has digest {digest}"),
+        ),
+        (
+            "budget",
+            "verification exceeds the API request budget".into(),
+        ),
+    ] {
+        let app = setup();
+        let (mut commit, mut tree) = verified_objects();
+        app.services.respond(&[
+            json!({}),
+            json!({}),
+            json!({"token":"install-token"}),
+            repo(),
+        ]);
+        match mode {
+            "record" => {
+                let runs = git_tree("100644", "quality", SHA);
+                let github = git_tree("40000", "local-runs", &runs);
+                let root = git_tree("40000", ".github", &github);
+                commit["tree"]["sha"] = json!(root);
+                tree["sha"] = json!(root);
+                for (index, sha) in [github.as_str(), &runs, SHA].into_iter().enumerate() {
+                    tree["tree"][index]["sha"] = json!(sha);
+                }
+                app.services.respond(&[commit, json!({}), tree]);
+            }
+            "budget" => {
+                // An ancestor costs a checkpoint lookup, an API read and a signature write.
+                let id = |n: usize| match n {
+                    0 => SHA.to_owned(),
+                    _ => format!("{n:040x}"),
+                };
+                for n in 0..250 {
+                    if n > 0 {
+                        app.services.respond(&[json!({})]);
+                    }
+                    commit["sha"] = json!(id(n));
+                    commit["parents"] = json!([{"sha":id(n + 1)}]);
+                    app.services.respond(&[commit.clone(), json!({})]);
+                }
+                app.services.respond(&[json!({})]);
+            }
+            reason => {
+                commit["verification"] = json!({"verified":false,"reason":reason});
+                app.services.respond(&[commit]);
+            }
+        }
+        app.services.respond(&[
+            json!({"check_runs":[],"total_count":0}),
+            json!({}),
+            json!({}),
+        ]);
+        app.process(job()).unwrap();
+        let calls = app.services.calls.borrow();
+        let posted = &calls[calls.len() - 2].1;
+        assert_eq!(posted["conclusion"], "failure");
+        assert_eq!(
+            posted["output"]["summary"],
+            format!(
+                "The commit did not satisfy the quality-v1 record and signed ancestry policy. Reason: {expected}."
+            )
+        );
+    }
+}
+
+#[test]
+fn withdrawn_ancestor_verdict_needs_a_readable_signature_record() {
+    let parent = "c".repeat(40);
+    for mode in ["recorded", "missing", "unreadable"] {
+        let app = setup();
+        let (mut tip, tree) = verified_objects();
+        tip["parents"] = json!([{"sha":parent}]);
+        let ancestor = json!({"sha":parent,"parents":[{"sha":BASE}],
+            "verification":{"verified":false,"reason":"unknown_key"},"tree":{"sha":SHA}});
+        app.services.respond(&[
+            json!({}),
+            json!({}),
+            json!({"token":"install-token"}),
+            repo(),
+            tip,
+            json!({}),
+            json!({}),
+            ancestor,
+        ]);
+        match mode {
+            "recorded" => app.services.respond(&[
+                json!({"Item":{"pk":{"S":"signature"}}}),
+                tree,
+                json!({}),
+            ]),
+            "missing" => app.services.respond(&[json!({})]),
+            _ => {
+                app.services
+                    .replies
+                    .borrow_mut()
+                    .push_back(Err(anyhow::anyhow!("table unavailable")));
+                assert!(app.process(job()).is_err());
+                continue;
+            }
+        }
+        app.services.respond(&[
+            json!({"check_runs":[],"total_count":0}),
+            json!({}),
+            json!({}),
+        ]);
+        app.process(job()).unwrap();
+        let calls = app.services.calls.borrow();
+        let recorded = &calls[5].1["Item"];
+        assert_eq!(recorded["pk"]["S"], format!("signature#1#{SHA}"));
+        assert_eq!(
+            recorded["expires_at"]["N"],
+            (NOW + 3650 * 86400).to_string()
+        );
+        assert_eq!(
+            calls[8].1["Key"]["pk"]["S"],
+            format!("signature#1#{parent}")
+        );
+        assert_eq!(
+            calls[calls.len() - 2].1["conclusion"],
+            if mode == "recorded" { "success" } else { "failure" }
+        );
+    }
 }

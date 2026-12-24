@@ -16,11 +16,30 @@ pub trait Backend {
     fn mark_verified(&mut self, _sha: &str) -> Result<(), Self::Error> {
         Ok(())
     }
+    /// Whether this verifier recorded an earlier `verified=true` verdict for this one commit.
+    /// Unlike `is_verified`, it says nothing about the ancestors.
+    fn was_signature_verified(&mut self, _sha: &str) -> Result<bool, Self::Error> {
+        Ok(false)
+    }
+    /// Record that GitHub currently reports `verified=true` for this one commit.
+    fn record_signature(&mut self, _sha: &str) -> Result<(), Self::Error> {
+        Ok(())
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum VerifyError<E> {
     Rejected(&'static str),
+    /// A first-parent commit without a verified signature. `reason` is GitHub's
+    /// `verification.reason`, or `unknown` when that is not a short identifier.
+    Unverified {
+        sha: String,
+        reason: String,
+    },
+    /// The committed record does not name `digest`, the digest of the committed tree.
+    RecordMismatch {
+        digest: String,
+    },
     Backend(E),
 }
 
@@ -28,12 +47,32 @@ impl<E: fmt::Display> fmt::Display for VerifyError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Rejected(reason) => f.write_str(reason),
+            Self::Unverified { sha, reason } => write!(
+                f,
+                "unverified commit on first-parent path: {sha} (verification.reason: {reason})"
+            ),
+            Self::RecordMismatch { digest } => write!(
+                f,
+                "quality record mismatch: the committed tree has digest {digest}"
+            ),
             Self::Backend(error) => error.fmt(f),
         }
     }
 }
 
 impl<E: std::error::Error + 'static> std::error::Error for VerifyError<E> {}
+
+/// Keep untrusted text out of messages: only short `[A-Za-z0-9_]` reasons pass.
+fn verification_reason(commit: &Value) -> String {
+    commit["verification"]["reason"]
+        .as_str()
+        .filter(|s| {
+            (1..=64).contains(&s.len())
+                && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+        .unwrap_or("unknown")
+        .to_owned()
+}
 
 pub fn oid(value: &str) -> Result<&str, &'static str> {
     if value.len() == 40
@@ -105,7 +144,8 @@ impl<'a> Entry<'a> {
     }
 }
 
-fn check_tree(tree: &Value, root: &str) -> Result<String, &'static str> {
+/// Return the digest of the tree and whether the committed record names it.
+fn check_tree(tree: &Value, root: &str) -> Result<(String, bool), &'static str> {
     if tree["sha"].as_str() != Some(root) || tree["truncated"].as_bool() != Some(false) {
         return Err("incomplete Git tree");
     }
@@ -177,21 +217,22 @@ fn check_tree(tree: &Value, root: &str) -> Result<String, &'static str> {
         hash.update([0]);
     }
     let digest = hex::encode(hash.finalize());
-    if object_hash("blob", format!("quality-v1 {digest}\n").as_bytes()) != record.sha {
-        return Err("quality record mismatch");
-    }
-    Ok(digest)
+    let matches =
+        object_hash("blob", format!("quality-v1 {digest}\n").as_bytes()) == record.sha;
+    Ok((digest, matches))
 }
 
 /// Verify the record at the tip and all first-parent signatures after the trusted base.
 /// With no base, verification includes the root. Backend errors propagate for retry.
+/// The tip needs a current `verified=true` verdict. An ancestor may instead have a verdict that
+/// the backend recorded earlier, because GitHub can later withdraw it (for example `unknown_key`).
 pub fn verify<B: Backend>(
     backend: &mut B,
     repo: &str,
     sha: &str,
     base: Option<&str>,
 ) -> Result<String, VerifyError<B::Error>> {
-    use VerifyError::{Backend, Rejected};
+    use VerifyError::{Backend, RecordMismatch, Rejected, Unverified};
     let valid_part = |s: &str| {
         !matches!(s, "" | "." | "..")
             && s.bytes()
@@ -221,10 +262,20 @@ pub fn verify<B: Backend>(
         let commit = backend
             .get(&format!("{prefix}/commits/{current}"))
             .map_err(Backend)?;
-        if commit["sha"].as_str() != Some(&current)
-            || commit["verification"]["verified"].as_bool() != Some(true)
+        if commit["sha"].as_str() != Some(&current) {
+            return Err(Rejected(
+                "commit response does not match the requested commit",
+            ));
+        }
+        if commit["verification"]["verified"].as_bool() == Some(true) {
+            backend.record_signature(&current).map_err(Backend)?;
+        } else if root.is_none()
+            || !backend.was_signature_verified(&current).map_err(Backend)?
         {
-            return Err(Rejected("unverified commit on first-parent path"));
+            return Err(Unverified {
+                reason: verification_reason(&commit),
+                sha: current,
+            });
         }
         if root.is_none() {
             root = Some(
@@ -250,7 +301,10 @@ pub fn verify<B: Backend>(
     let tree = backend
         .get(&format!("{prefix}/trees/{root}?recursive=1"))
         .map_err(Backend)?;
-    let digest = check_tree(&tree, &root).map_err(Rejected)?;
+    let (digest, matches) = check_tree(&tree, &root).map_err(Rejected)?;
+    if !matches {
+        return Err(RecordMismatch { digest });
+    }
     backend.mark_verified(sha).map_err(Backend)?;
     Ok(digest)
 }
