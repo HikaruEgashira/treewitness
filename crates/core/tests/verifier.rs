@@ -14,6 +14,7 @@ struct Fixture {
     commits: HashMap<String, Value>,
     cached: Option<String>,
     written: Vec<String>,
+    signatures: Vec<String>,
 }
 
 impl Backend for Fixture {
@@ -37,6 +38,13 @@ impl Backend for Fixture {
     }
     fn mark_verified(&mut self, sha: &str) -> Result<(), Self::Error> {
         self.written.push(sha.into());
+        Ok(())
+    }
+    fn was_signature_verified(&mut self, sha: &str) -> Result<bool, Self::Error> {
+        Ok(self.signatures.iter().any(|seen| seen == sha))
+    }
+    fn record_signature(&mut self, sha: &str) -> Result<(), Self::Error> {
+        self.signatures.push(sha.into());
         Ok(())
     }
 }
@@ -90,13 +98,16 @@ fn fixture(suffix: &str) -> Fixture {
         commits,
         cached: None,
         written: Vec::new(),
+        signatures: Vec::new(),
     }
 }
 
 fn rejected(f: &mut Fixture, base: Option<&str>) {
     assert!(matches!(
         verify(f, REPO, TIP, base),
-        Err(VerifyError::Rejected(_))
+        Err(VerifyError::Rejected(_)
+            | VerifyError::Unverified { .. }
+            | VerifyError::RecordMismatch { .. })
     ));
     assert!(f.written.is_empty());
 }
@@ -197,4 +208,96 @@ fn validates_inputs_before_lookup() {
             Err(VerifyError::Rejected(_))
         ));
     }
+}
+
+fn withdraw(f: &mut Fixture, sha: &str) {
+    f.commits.get_mut(sha).unwrap()["verification"] =
+        json!({"verified":false,"reason":"unknown_key"});
+}
+
+fn unverified(sha: &str) -> Result<String, VerifyError<&'static str>> {
+    Err(VerifyError::Unverified {
+        sha: sha.into(),
+        reason: "unknown_key".into(),
+    })
+}
+
+#[test]
+fn recorded_signature_survives_a_withdrawn_verdict() {
+    let mut f = fixture("\n");
+    assert_eq!(verify(&mut f, REPO, TIP, None), Ok(DIGEST.into()));
+    assert_eq!(f.signatures, [TIP, MID, BASE]);
+    withdraw(&mut f, MID);
+    withdraw(&mut f, BASE);
+    assert_eq!(verify(&mut f, REPO, TIP, None), Ok(DIGEST.into()));
+}
+
+#[test]
+fn signatures_are_recorded_even_when_verification_fails() {
+    let mut f = fixture("\n");
+    withdraw(&mut f, BASE);
+    assert_eq!(verify(&mut f, REPO, TIP, None), unverified(BASE));
+    assert_eq!(f.signatures, [TIP, MID]);
+    assert!(f.written.is_empty());
+}
+
+#[test]
+fn unrecorded_withdrawn_verdict_is_rejected() {
+    let mut f = fixture("\n");
+    withdraw(&mut f, MID);
+    assert_eq!(verify(&mut f, REPO, TIP, None), unverified(MID));
+    assert!(!f.signatures.contains(&MID.to_owned()));
+}
+
+#[test]
+fn recorded_signature_does_not_vouch_for_older_commits() {
+    let mut f = fixture("\n");
+    f.signatures = vec![MID.into()];
+    withdraw(&mut f, MID);
+    withdraw(&mut f, BASE);
+    assert_eq!(verify(&mut f, REPO, TIP, None), unverified(BASE));
+}
+
+#[test]
+fn tip_needs_a_current_verdict() {
+    let mut f = fixture("\n");
+    f.signatures = vec![TIP.into()];
+    withdraw(&mut f, TIP);
+    assert_eq!(verify(&mut f, REPO, TIP, None), unverified(TIP));
+}
+
+#[test]
+fn unverified_commit_reports_a_safe_reason() {
+    let long = "a".repeat(65);
+    for (reason, expected) in [
+        (json!("unsigned"), "unsigned"),
+        (json!("a".repeat(64)), &long[..64]),
+        (json!(long), "unknown"),
+        (json!(""), "unknown"),
+        (json!("[x](https://example.com)"), "unknown"),
+        (json!("unsigned\n"), "unknown"),
+        (json!("\u{e9}"), "unknown"),
+        (json!(1), "unknown"),
+        (Value::Null, "unknown"),
+    ] {
+        let mut f = fixture("\n");
+        f.commits.get_mut(MID).unwrap()["verification"] = json!({"verified":false,"reason":reason});
+        assert_eq!(
+            verify(&mut f, REPO, TIP, Some(BASE)),
+            Err(VerifyError::Unverified {
+                sha: MID.into(),
+                reason: expected.into(),
+            })
+        );
+    }
+}
+
+#[test]
+fn stale_record_reports_the_tree_digest() {
+    assert_eq!(
+        verify(&mut fixture(" \n"), REPO, TIP, Some(BASE)),
+        Err(VerifyError::RecordMismatch {
+            digest: DIGEST.into()
+        })
+    );
 }

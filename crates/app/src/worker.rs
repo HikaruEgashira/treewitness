@@ -10,7 +10,10 @@ use crate::{
 };
 
 const API_BUDGET: usize = 250;
-const REJECTION: &str = "The commit did not satisfy the quality-v1 record and signed ancestry policy within the verification budget.";
+/// Keep what Treewitness verified for ten years. GitHub can withdraw a verdict later, and a
+/// record that expires first leaves a dormant repository without a way to pass again.
+const VERIFIED_RETENTION: u64 = 3650 * 86400;
+const REJECTION: &str = "The commit did not satisfy the quality-v1 record and signed ancestry policy.";
 
 #[derive(Debug)]
 struct BudgetExhausted;
@@ -25,6 +28,7 @@ struct Verification<'a, S> {
     app: &'a Handlers<S>,
     token: &'a str,
     marker_prefix: String,
+    signature_prefix: String,
     default_branch: bool,
     remaining: usize,
     prefetched: HashMap<String, Value>,
@@ -50,7 +54,22 @@ impl<S: Services> Backend for Verification<'_, S> {
             return Ok(());
         }
         self.app
-            .marker(&format!("{}{sha}", self.marker_prefix), 90 * 86400)
+            .marker(&format!("{}{sha}", self.marker_prefix), VERIFIED_RETENTION)
+    }
+    fn was_signature_verified(&mut self, sha: &str) -> Result<bool> {
+        Ok(!self
+            .app
+            .item(&format!("{}{sha}", self.signature_prefix))?
+            .is_null())
+    }
+    fn record_signature(&mut self, sha: &str) -> Result<()> {
+        if !self.default_branch {
+            return Ok(());
+        }
+        self.app.marker(
+            &format!("{}{sha}", self.signature_prefix),
+            VERIFIED_RETENTION,
+        )
     }
 }
 
@@ -266,6 +285,7 @@ impl<S: Services> Handlers<S> {
             app: self,
             token: &token,
             marker_prefix: format!("ancestry#{scope}#"),
+            signature_prefix: format!("signature#{repo_id}#"),
             default_branch: job.default_branch,
             remaining: API_BUDGET,
             prefetched: HashMap::new(),
@@ -296,11 +316,8 @@ impl<S: Services> Handlers<S> {
                 "success",
                 format!("Verified quality-v1 record and signed ancestry. Digest: {digest}."),
             ),
-            Err(VerifyError::Rejected(_)) => ("failure", REJECTION.to_owned()),
-            Err(VerifyError::Backend(e)) if e.is::<BudgetExhausted>() => {
-                ("failure", REJECTION.to_owned())
-            }
-            Err(VerifyError::Backend(e)) => return Err(e),
+            Err(VerifyError::Backend(e)) if !e.is::<BudgetExhausted>() => return Err(e),
+            Err(e) => ("failure", format!("{REJECTION} Reason: {e}.")),
         };
         self.check(&token, repo, &sha, &key, conclusion, &summary)?;
         self.finish(&key, &owner, None)

@@ -44,7 +44,15 @@ treewitness --revision HEAD --output .github/local-runs/quality
 
 The format uses the NUL-delimited output of `git ls-tree -rz --full-tree`. Modes, object types, blob or submodule IDs and full path bytes contribute to the digest. Only the record path is excluded. Treewitness reconstructs all tree object IDs to detect lossy API path decoding. A truncated or inconsistent tree fails verification.
 
-Public onboarding verifies GitHub's signature verdict for every commit on the first-parent path, including the root. For an explicitly configured repository, the operator pins the installation ID, repository ID and trusted base commit. Each commit after that base must be verified and the base must be reachable through first parents. Repository content cannot override the operator's base. Configure GitHub rulesets to require this check from the specific Treewitness integration ID to prevent a check with the same name from another publisher satisfying policy.
+Public onboarding verifies GitHub's signature verdict for every commit on the first-parent path, including the root. A failed check states the reason in its output: the digest of the committed tree if the record does not match, or the commit SHA and GitHub's `verification.reason` if a signature is unverified. For an explicitly configured repository, the operator pins the installation ID, repository ID and trusted base commit. Each commit after that base must be verified and the base must be reachable through first parents. Repository content cannot override the operator's base. Configure GitHub rulesets to require this check from the specific Treewitness integration ID to prevent a check with the same name from another publisher satisfying policy.
+
+### When GitHub withdraws a signature verdict
+
+GitHub can later change a commit from `verified=true` to, for example, `unknown_key`. Treewitness records each `verified=true` verdict that it reads while it verifies a default branch, per repository and commit. An ancestor with such a record still counts as signed. Its own ancestors are still checked. Successful default-branch tips are recorded separately as ancestry checkpoints, and verification stops there. Both records are kept for ten years.
+
+The commit under verification always needs a current `verified=true` verdict. If the verdict changed before Treewitness read it, the history keeps failing. The operator must then configure a reviewed `trusted_base` after that commit.
+
+A record mismatch often means that the record was computed on a different tree than the pushed one. For example, an environment that drops symbolic links gives another digest. To compare, run `treewitness --revision <sha>` in a full clone of the pushed commit.
 
 ## Deploy
 

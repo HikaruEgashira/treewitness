@@ -18,10 +18,10 @@ description: 公開 GitHub リポジトリに Treewitness を導入し、既存�
        type: github_content
        repo_owner: HikaruEgashira
        repo_name: treewitness
-       ref: v0.4.5
+       ref: v0.5.0
        path: registry.yaml
    packages:
-     - name: HikaruEgashira/treewitness@v0.4.5
+     - name: HikaruEgashira/treewitness@v0.5.0
        registry: treewitness
    ```
 
