@@ -17,6 +17,9 @@ locals {
     GLOBAL_HOURLY_LIMIT       = tostring(var.global_hourly_limit)
   }, var.policy_layer ? { LEGACY_CHECK_REPOSITORIES_FILE = "/opt/treewitness/legacy-repositories" } : { LEGACY_CHECK_REPOSITORIES = local.legacy_repositories })
   policy_json = jsonencode({ for name, policy in var.repo_policies : lower(name) => policy })
+  sweep_json  = jsonencode({ for name, policy in var.repo_policies : lower(name) => policy if !contains(var.sweep_excluded_repository_ids, policy.repository_id) })
+  split_sweep = local.sweep_json != local.policy_json
+  sweep_env   = var.policy_layer ? { REPO_POLICIES_FILE = "/opt/treewitness/sweep.json" } : { REPO_POLICIES = local.sweep_json }
   common_env = merge(
     { PUBLIC_ENROLLMENT = tostring(var.public_enrollment) },
     var.policy_layer ? { REPO_POLICIES_FILE = "/opt/treewitness/policies.json" } : { REPO_POLICIES = local.policy_json }
@@ -28,12 +31,12 @@ locals {
       WEBHOOK_SECRET_ARN = var.webhook_secret_arn
       QUEUE_URL          = aws_sqs_queue.jobs.url
     }
-    reconcile = {
+    reconcile = merge({
       INSTALLATION_HOURLY_LIMIT = tostring(var.installation_hourly_limit)
       APP_ID                    = var.app_id
       PRIVATE_KEY_SECRET_ARN    = var.app_private_key_secret_arn
       QUEUE_URL                 = aws_sqs_queue.jobs.url
-    }
+    }, local.split_sweep ? local.sweep_env : {})
   }
 }
 
@@ -150,7 +153,14 @@ resource "aws_iam_role_policy" "function" {
 data "archive_file" "policies" {
   count       = var.policy_layer ? 1 : 0
   type        = "zip"
-  output_path = "${path.root}/.terraform/treewitness-${var.name}-${sha256(jsonencode([local.policy_json, local.legacy_repositories]))}.zip"
+  output_path = "${path.root}/.terraform/treewitness-${var.name}-${sha256(jsonencode(concat([local.policy_json, local.legacy_repositories], local.split_sweep ? [local.sweep_json] : [])))}.zip"
+  dynamic "source" {
+    for_each = local.split_sweep ? [local.sweep_json] : []
+    content {
+      content  = source.value
+      filename = "treewitness/sweep.json"
+    }
+  }
   source {
     content  = local.policy_json
     filename = "treewitness/policies.json"

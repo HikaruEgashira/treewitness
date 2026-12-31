@@ -148,3 +148,9 @@ variable "legacy_check_repositories" {
     error_message = "Use owner/repository names without wildcards."
   }
 }
+
+variable "sweep_excluded_repository_ids" {
+  description = "Repository IDs omitted from periodic default branch checks only. Push verification keeps all policies."
+  type        = set(number)
+  default     = []
+}
