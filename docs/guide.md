@@ -79,7 +79,7 @@ On x86-64 Linux the flake supplies the Rust musl target and C linker. Build the 
 nix develop --command cargo run --locked -p xtask -- distribution x86_64-unknown-linux-musl
 ```
 
-A verified signed tag publishes the native Lambda archive, standalone clients, crate archives and SHA256SUMS in an immutable GitHub release. Verify the archive with `gh attestation verify local-quality.zip --repo HikaruEgashira/treewitness`. Run `treewitness check-history` with an authenticated GitHub CLI to verify the historical pleno-dlp fixture over the live API.
+Merging a change of `version` in `Cargo.toml` to main releases it: after the build passes, `release.yml` tags the commit and runs again on the tag. The release requires a signed commit on main. It publishes the native Lambda archive, standalone clients, crate archives and SHA256SUMS in an immutable GitHub release. Verify the archive with `gh attestation verify local-quality.zip --repo HikaruEgashira/treewitness`. Run `treewitness check-history` with an authenticated GitHub CLI to verify the historical pleno-dlp fixture over the live API.
 
 ## Consumer input example
 

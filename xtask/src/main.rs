@@ -205,12 +205,23 @@ fn prepare_release() -> Result<()> {
         .as_str()
         .context("missing tag SHA")?;
     let object = gh_api(&format!("repos/{repo}/git/tags/{oid}"))?;
+    let head = output("git", &["rev-parse", "HEAD"])?;
     ensure!(
         object["tag"] == tag
             && object["object"]["type"] == "commit"
-            && object["object"]["sha"] == output("git", &["rev-parse", "HEAD"])?
-            && object["verification"]["verified"] == true,
-        "release tag signature or commit mismatch"
+            && object["object"]["sha"] == head.as_str(),
+        "release tag or commit mismatch"
+    );
+    // The tag is made by CI, so the trust is in main, which accepts only signed commits.
+    let commit = gh_api(&format!("repos/{repo}/commits/{head}"))?;
+    ensure!(
+        commit["commit"]["verification"]["verified"] == true,
+        "release commit is not signed"
+    );
+    let compare = gh_api(&format!("repos/{repo}/compare/{head}...main"))?;
+    ensure!(
+        matches!(compare["status"].as_str(), Some("ahead" | "identical")),
+        "release commit is not on main"
     );
     let (_, sums) = checked_assets(false)?;
     fs::write("dist/SHA256SUMS", sums)?;
