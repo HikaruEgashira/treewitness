@@ -1132,8 +1132,10 @@ dependencies = [
 name = "treewitness-sdk"
 version = "0.5.0"
 dependencies = [
+ "base64",
  "lexopt",
  "memchr",
+ "serde",
  "serde_json",
  "tempfile",
  "treewitness-core",

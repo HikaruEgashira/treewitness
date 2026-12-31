@@ -1,14 +1,42 @@
-name: Treewitness deployment gate
-description: Require a successful official Treewitness check on the target commit
+name: Treewitness
+description: Check signed test results for a commit and say whether CI still has to run the tests
 inputs:
-  sha:
-    description: Full commit SHA to deploy
+  attestations:
+    description: Directory of Sigstore bundles (*.json) that hold in-toto test results
+    required: true
+  policy:
+    description: JSON file of the accepted tests and signers
+    default: .github/treewitness.json
+  commit:
+    description: Commit to check. It must be in the checked-out repository
     default: ${{ github.sha }}
+  on-unverified:
+    description: run-ci reports verified=false and succeeds, fail stops the job
+    default: run-ci
+  binary:
+    description: Path of a treewitness binary to use instead of the release that matches this action
+    default: ''
+outputs:
+  verified:
+    description: true when an accepted signer reported that every required test passed
+    value: ${{ steps.verify.outputs.verified }}
+  level:
+    description: trusted-ci or self-reported when verified, otherwise empty
+    value: ${{ steps.verify.outputs.level }}
+  result:
+    description: The JSON object printed by treewitness verify
+    value: ${{ steps.verify.outputs.result }}
 runs:
   using: composite
   steps:
-    - shell: bash
+    - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+    - id: verify
+      shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-        TARGET_SHA: ${{ inputs.sha }}
-      run: python3 -I "$GITHUB_ACTION_PATH/gate.py"
+        ATTESTATIONS: ${{ inputs.attestations }}
+        POLICY: ${{ inputs.policy }}
+        TARGET: ${{ inputs.commit }}
+        ON_UNVERIFIED: ${{ inputs.on-unverified }}
+        BINARY: ${{ inputs.binary }}
+      run: bash "$GITHUB_ACTION_PATH/verify.sh"

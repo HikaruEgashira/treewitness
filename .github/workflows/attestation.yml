@@ -1,0 +1,76 @@
+name: Attestation
+# Signs a real test result with Sigstore keyless and checks it with action.yml.
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  verify:
+    # Fork and Dependabot runs get no OIDC token to sign with.
+    if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # Sigstore keyless signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Test and build the CLI
+        run: |
+          cargo test --locked -p treewitness-sdk
+          cargo build --locked -p treewitness-sdk
+      - name: Sign the test result of this commit
+        run: |
+          mkdir signed empty
+          jq -n --arg commit "$(git rev-parse HEAD)" --arg tree "$(git rev-parse 'HEAD^{tree}')" '{
+            _type: "https://in-toto.io/Statement/v1",
+            subject: [{name: "git", digest: {gitCommit: $commit, gitTree: $tree}}],
+            predicateType: "https://in-toto.io/attestation/test-result/v0.1",
+            predicate: {result: "PASSED", configuration: [], passedTests: ["sdk"]}
+          }' > statement.json
+          cosign attest-blob --yes --statement statement.json --bundle signed/sdk.json
+          git -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m 'same tree'
+      - name: Write the policies
+        run: |
+          ref=${GITHUB_WORKFLOW_REF#*@}
+          jq -n --arg ref "$ref" --arg event "$GITHUB_EVENT_NAME" '{tests: ["sdk"],
+            trustedCi: [{workflow: ".github/workflows/attestation.yml", ref: $ref, event: $event}]}' > commit.json
+          jq '.subject = "tree"' commit.json > tree.json
+          jq '.trustedCi[0].ref = "refs/heads/other"' commit.json > other-ref.json
+          jq '.trustedCi[0].event = "schedule"' commit.json > other-event.json
+      - id: commit
+        uses: ./
+        with: {attestations: signed, policy: commit.json, binary: target/debug/treewitness, on-unverified: fail}
+      - id: tree
+        uses: ./
+        with: {attestations: signed, policy: tree.json, commit: HEAD, binary: target/debug/treewitness, on-unverified: fail}
+      - id: new-commit
+        uses: ./
+        with: {attestations: signed, policy: commit.json, commit: HEAD, binary: target/debug/treewitness}
+      - id: other-ref
+        uses: ./
+        with: {attestations: signed, policy: other-ref.json, binary: target/debug/treewitness}
+      - id: other-event
+        uses: ./
+        with: {attestations: signed, policy: other-event.json, binary: target/debug/treewitness}
+      - id: missing
+        uses: ./
+        with: {attestations: empty, policy: commit.json, binary: target/debug/treewitness}
+      - id: strict
+        continue-on-error: true
+        uses: ./
+        with: {attestations: empty, policy: commit.json, binary: target/debug/treewitness, on-unverified: fail}
+      - name: Compare the outputs
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          jq -e '
+            (.commit.outputs | .verified == "true" and .level == "trusted-ci") and
+            (.tree.outputs | .verified == "true" and .level == "trusted-ci") and
+            ([."new-commit", ."other-ref", ."other-event", .missing | .outputs.verified] | all(. == "false")) and
+            .strict.outcome == "failure" and .strict.outputs.verified == "false"
+          ' <<<"$STEPS"

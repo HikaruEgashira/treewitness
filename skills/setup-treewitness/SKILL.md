@@ -1,9 +1,11 @@
 ---
 name: setup-treewitness
-description: 公開 GitHub リポジトリに Treewitness を導入し、既存のローカル品質検査の記録を最初の GitHub Check で照合する。
+description: Treewitness の GitHub App を使うと決めた公開 GitHub リポジトリで、ローカル品質検査の記録を最初の GitHub Check で照合する。
 ---
 
-# Treewitness の導入
+# Treewitness GitHub App の導入
+
+App と記録ファイルは既存の利用者のために残している。新しく導入する場合は、先に[署名された検査結果の検証](../../docs/verify.md)を検討する。
 
 完了条件は、対象リポジトリの デフォルトブランチ に到達したコミットで、公式 App の `Treewitness` が成功すること。
 

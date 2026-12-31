@@ -3,7 +3,7 @@ packages:
   - type: github_release
     repo_owner: HikaruEgashira
     repo_name: treewitness
-    description: Record and verify local quality runs against a Git tree
+    description: Verify signed test results for a Git commit
     asset: treewitness-{{.Arch}}-{{.OS}}
     format: raw
     replacements:
