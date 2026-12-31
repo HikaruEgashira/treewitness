@@ -1,4 +1,7 @@
+mod verify;
+
 use std::{
+    env,
     ffi::OsString,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -6,21 +9,34 @@ use std::{
 };
 
 use lexopt::prelude::*;
-use treewitness_sdk::{Backend, record, verify};
+use treewitness_sdk::{Backend, record};
 
-const HELP: &str = "Print the quality record for a tested commit
+const HELP: &str = "Check signed test results before a merge or a release
 
-Usage: treewitness [--repo PATH] [--revision REV] [--output FILE]
-       treewitness check-history
+Usage: treewitness verify --attestations DIR [--policy FILE] [--commit REV]
+                          [--repository OWNER/REPO] [--repo PATH]
+
+  --attestations DIR       Sigstore bundles (*.json) of in-toto test results
+  --policy FILE            Accepted tests and signers (default: .github/treewitness.json)
+  --commit REV             Commit to check (default: HEAD)
+  --repository OWNER/REPO  Repository the CI must have run in (default: $GITHUB_REPOSITORY)
+  --repo PATH              Local Git repository (default: current directory)
+
+Prints one JSON object. Exit status:
+  0  verified
+  3  no acceptable result: run the tests in CI
+  1  the check itself could not run
+  2  usage error
+
+Commands for repositories that use the Treewitness GitHub App:
+  treewitness [--repo PATH] [--revision REV] [--output FILE]
+      Print the quality-v1 record of a tested commit, or write it to FILE
+  treewitness check-history
+      Verify the historical pleno-dlp fixture with an authenticated gh CLI
 
 Options:
-  --repo PATH     Git repository (default: current directory)
-  --revision REV  Tested Git revision (default: HEAD)
-  --output FILE   Atomically replace FILE with the generated record (default: stdout)
-  -h, --help      Print this help
-  -V, --version   Print the CLI version
-
-check-history verifies the historical pleno-dlp fixture using an authenticated gh CLI.";
+  -h, --help     Print this help
+  -V, --version  Print the CLI version";
 
 struct GitHub;
 
@@ -41,7 +57,7 @@ impl Backend for GitHub {
 }
 
 fn historical_digest() -> Result<String, Box<dyn std::error::Error>> {
-    let digest = verify(
+    let digest = treewitness_sdk::verify(
         &mut GitHub,
         "plenoai/pleno-dlp",
         "d2b023dede8d478c2d78fc7cc8aebe33e572c8ac",
@@ -53,7 +69,33 @@ fn historical_digest() -> Result<String, Box<dyn std::error::Error>> {
     Ok(digest)
 }
 
-fn run() -> Result<(), Box<dyn std::error::Error>> {
+fn verify_attestations(args: &mut lexopt::Parser) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut request = verify::Request {
+        git: PathBuf::from("."),
+        commit: "HEAD".into(),
+        repository: env::var("GITHUB_REPOSITORY").unwrap_or_default(),
+        policy: PathBuf::from(".github/treewitness.json"),
+        attestations: PathBuf::new(),
+    };
+    while let Some(arg) = args.next()? {
+        match arg {
+            Long("repo") => request.git = args.value()?.into(),
+            Long("commit") => request.commit = args.value()?.string()?,
+            Long("repository") => request.repository = args.value()?.string()?,
+            Long("policy") => request.policy = args.value()?.into(),
+            Long("attestations") => request.attestations = args.value()?.into(),
+            _ => return Err(arg.unexpected().into()),
+        }
+    }
+    if request.attestations.as_os_str().is_empty() {
+        return Err(lexopt::Error::from("--attestations is required").into());
+    }
+    let (result, verified) = verify::run(&request)?;
+    println!("{result}");
+    Ok(ExitCode::from(if verified { 0 } else { 3 }))
+}
+
+fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut args = lexopt::Parser::from_env();
     let mut repository = PathBuf::from(".");
     let mut revision = OsString::from("HEAD");
@@ -65,18 +107,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Long("output") => output = Some(args.value()?.into()),
             Long("help") | Short('h') => {
                 println!("{HELP}");
-                return Ok(());
+                return Ok(ExitCode::SUCCESS);
             }
             Long("version") | Short('V') => {
                 println!("treewitness {}", env!("CARGO_PKG_VERSION"));
-                return Ok(());
+                return Ok(ExitCode::SUCCESS);
             }
+            Value(command) if command == "verify" => return verify_attestations(&mut args),
             Value(command) if command == "check-history" => {
                 if let Some(other) = args.next()? {
                     return Err(other.unexpected().into());
                 }
                 println!("{}", historical_digest()?);
-                return Ok(());
+                return Ok(ExitCode::SUCCESS);
             }
             _ => return Err(arg.unexpected().into()),
         }
@@ -93,12 +136,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         io::stdout().lock().write_all(&receipt)?;
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 fn main() -> ExitCode {
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(error) => {
             eprintln!("treewitness: {error}");
             if error.is::<lexopt::Error>() {

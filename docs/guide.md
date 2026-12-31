@@ -1,4 +1,6 @@
-# Treewitness usage and operations
+# Treewitness GitHub App usage and operations
+
+This guide covers the GitHub App and its quality-v1 record. They stay available to repositories that already use them and get no new features. New setups should [verify signed test results](verify.md) instead.
 
 Treewitness publishes the GitHub check **Treewitness** on the exact commit pushed to any branch in the installation repository. Work branches can read ancestry checkpoints but never write them or change the trusted base. Separate deduplication keys allow default-branch verification of the same commit. It reads Git objects through the GitHub API. Repository scripts, binaries, symlinks and submodules are never executed or followed. The check attests that the signed history contains a matching quality record. The signer is responsible for running the suite before creating that record.
 
@@ -16,7 +18,7 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: HikaruEgashira/treewitness@v0.4.3
+      - uses: HikaruEgashira/treewitness/app-gate@v0.6.0
         with:
           sha: ${{ github.sha }}
   deploy:
@@ -26,7 +28,7 @@ jobs:
       - run: echo "Deploy $GITHUB_SHA here"
 ```
 
-The SHA defaults to `github.sha` (a synthetic merge commit on many PR events). Only the highest-ID `Treewitness` run from App 6070083 for this repository and SHA can pass. Missing or pending results wait up to 120 seconds; API errors and completed non-success results fail the job.
+Before v0.6.0 this action was `HikaruEgashira/treewitness` without `/app-gate`. The SHA defaults to `github.sha` (a synthetic merge commit on many PR events). Only the highest-ID `Treewitness` run from App 6070083 for this repository and SHA can pass. Missing or pending results wait up to 120 seconds; API errors and completed non-success results fail the job.
 
 Set `legacy_check_repositories = ["Example/code"]` to publish both `Treewitness` and `Treewitness / local-quality` only for listed repositories. Names match the entire owner/repository pair without regard to case. The default set is empty. `emit_legacy_check = true` overrides the list and enables both names everywhere. Confirm both checks on a fresh push, migrate workflows and required checks to the new name and App, then remove the repository from the set.
 

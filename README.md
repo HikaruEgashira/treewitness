@@ -1,34 +1,66 @@
 # Treewitness
 
-Software factory では、エージェントがコードを変更し、自分の実行環境でテストを通してから変更を提出します。CI が同じソースに対して同じテストスイートをもう一度走らせると、変更のたびにランナーと実行時間を二重に使い、後続のレビューやリリースもその完了を待つことになります。
+署名された検査結果を、マージやリリースの前に検証するツール。
 
-Treewitness の出発点は、従来 CI が担ってきたテスト実行と合否の記録を、変更を作ったエージェントの実行環境に委譲することです。CI には、提出された検査記録がリリース候補の Git ツリーに一致するか、署名履歴とともに検証する責務を残します。これにより、同じテストを再実行せずに、候補コミットを先に進めてよいか判断できます。
+検査をもう一度実行する代わりに、すでに実行された検査の結果を使えることがある。そのとき確かめたいのは、次の3つである。
 
-## はじめる
+- **どのソースの結果か。** 署名の対象が、いま扱っているコミットまたは Git ツリーと一致するか。
+- **何に合格したか。** 必要な検査がすべて合格に含まれているか。
+- **誰が言っているか。** 信頼できる CI が実行した結果か、本人の申告か。
 
-### 1. GitHub App をインストール
+Treewitness は [in-toto の Test Result](https://github.com/in-toto/attestation/blob/main/spec/predicates/test-result.md) に付いた [Sigstore](https://www.sigstore.dev/) の署名を読み、この3つを利用者のポリシーと照合する。使える結果がなければ失敗で終わらせず、「CI で検査を実行する」と答える。
 
-[Treewitness をインストール](https://github.com/apps/treewitness/installations/new)して、検査対象の公開リポジトリを選びます。
+記録ファイルをリポジトリにコミットする必要はない。rebase や並行したマージで記録が競合することもない。
 
-### 2. セットアッププロンプトをコピー
+## 使い方
 
-対象リポジトリをコーディングエージェントで開き、次の一行を貼り付けます。
+> `verify` と新しい Action は v0.6.0 から使える。v0.6.0 はまだ公開していない。
 
-```text
-https://github.com/HikaruEgashira/treewitness/blob/main/skills/setup-treewitness/SKILL.md を読み、このリポジトリの既存テストをエージェント実行環境で実行して合格記録を作成し、デフォルトブランチに取り込まれたコミットの SHA で公式 App の「Treewitness」が成功したことを確認してください。
+信頼する署名者を `.github/treewitness.json` に書く。
+
+```json
+{
+  "tests": ["unit", "lint"],
+  "trustedCi": [
+    { "workflow": ".github/workflows/ci.yml", "ref": "refs/heads/main", "event": "push" }
+  ]
+}
 ```
 
-[導入手順を読む](skills/setup-treewitness/SKILL.md)
+署名済みの結果を `attestations/` に置き、Action で確かめる。使える結果がないときだけ検査を実行する。
 
-## 考え方
+```yaml
+- id: witness
+  uses: HikaruEgashira/treewitness@v0.6.0
+  with:
+    attestations: attestations
+- if: steps.witness.outputs.verified != 'true'
+  run: make test
+```
 
-- **検査記録を Git ツリーのダイジェストに結び付ける。** レビューやリリースでは、対象のコミット SHA を固定し、そのツリーから求めたダイジェストをローカルの検査記録と照合します。検査後にソースやテストが変わればダイジェストも変わり、以前の合格記録との不一致を検出できます。
-- **誰の何を信頼するかを明確にする。** 検査を実行し、結果を記録する責任は署名者が持ちます。Treewitness の成功が示すのは、署名履歴を確認でき、そのコミットのソースと検査記録が一致したことです。実行者による虚偽の申告まで検出するものではありません。
-- **同じ記録を利用者自身でも確かめられるようにする。** GitHub 上で結果を見る人も、自分の環境で検証する人も、同じソースと記録から同じ判断にたどり着けることを重視します。
+リリースの前のように、結果がなければ止めたい場所では `on-unverified: fail` を指定する。
 
-## 使う人に応じた配布物
+[ポリシー、署名の作り方、出力](docs/verify.md)
 
-開発者はネイティブ CLI または Rust の **SDK** で検査済みのソースを記録できます。リリース担当者は **App** が対象コミットに付ける GitHub Check を確認できます。独自のツールから同じ基準で照合したい人は **core** を利用できます。3つをひとつのリリースとして配布します。
+## 既存の道具で足りるとき
 
-[利用・セルフホストの手順](docs/guide.md) · [リリース一覧](https://github.com/HikaruEgashira/treewitness/releases) · [MIT License](LICENSE)
-GitHub Free の非公開リポジトリでは、公式 App の対象であれば [デプロイ前の検証 Action](docs/guide.md#deployment-gate-for-github-free-private-repositories) を利用できます。マージ自体は制限しません。
+Treewitness は署名を自分では検証せず、[cosign](https://github.com/sigstore/cosign) に任せる。次の場合は、Treewitness を入れずに既存の道具を直接使う方が簡単である。
+
+| したいこと | 使うもの |
+| --- | --- |
+| ビルドした成果物の出所を確かめる | `gh attestation verify` |
+| 1つの workflow が署名した、1つのコミットの結果を確かめる | `cosign verify-blob-attestation --digestAlg gitCommit --digest <SHA>` |
+| 本人の申告だけで足りる | [gh-signoff](https://github.com/basecamp/gh-signoff) |
+
+Treewitness が加えるのは、必要な検査名の照合、「信頼できる CI」と「本人の申告」の区別、検査を実行するかどうかの判断である。このどれも要らなければ、必要ない。
+
+## わかることの限界
+
+- 署名が示すのは、誰がその結果を申告したかである。`self-reported` の結果では、本人が検査を実行したかどうかまではわからない。
+- `trusted-ci` の結果は、ポリシーに書いた workflow と ref を変更できる人を信頼することを前提にする。
+
+## GitHub App を使っているリポジトリ
+
+`.github/local-runs/quality` を照合する GitHub App は、登録済みのリポジトリのために動かし続ける。新しい機能は加えない。Action の `sha` 入力を使っている場合は、v0.6.0 へ上げる前に[移行の説明](docs/verify.md#v05-からの移行)を読む。App の仕様と運用は[ガイド](docs/guide.md)にある。
+
+[リリース一覧](https://github.com/HikaruEgashira/treewitness/releases) · [MIT License](LICENSE)
