@@ -109,3 +109,18 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: nix develop --no-update-lock-file --command cargo run --locked -p xtask -- publish-release
+
+  quality-gate:
+    if: always()
+    needs: [build]
+    permissions: {}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every check to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ' ) }}
+        run: |
+          for result in $RESULTS; do
+            test "$result" = success || exit 1
+          done
+          test -n "$RESULTS"
